@@ -9,9 +9,11 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
 - Kampfstatus für jeden Follower und für dich (**IM KAMPF** oben rechts)
 - Darunter alle **verfügbaren** Mitglieder, die du schon getroffen oder angeheuert hast, mit Ort; für eine Mission
   festgelegte Begleiter erscheinen als **GESPERRT**
-- **Truppbefehle** für alle: Folgen, Position halten, Sammeln, Affinität +, Alle entlassen
-- **Einzelbefehle** direkt aus der Liste (Enter): Position halten / Folgen, Zu mir holen, Inventar, Als Hauptbegleiter,
-  Folgen reparieren, Entlassen; für Verfügbare: Holen & anheuern, Zu mir holen
+- **Truppbefehle** für alle: Folgen, Position halten, Sammeln
+- **Einzelbefehle** direkt aus der Liste (Enter): Position halten / Folgen, Zu mir holen, Inventar, Als Hauptbegleiter
+  (über TGAH); für Verfügbare: Zu mir holen, Als Hauptbegleiter
+- Weitere Befehle (Entlassen, Anheuern, Affinität, Folgen reparieren) lassen sich in der INI ergänzen; TGAH bietet
+  dafür keine Funktionen an, die andere Mods aufrufen können
 - Avatarbild pro Mitglied (optional), Nachricht und Zeile auf dem Startbildschirm, wenn jemand kampfunfähig ist
 - Deutsch / English
 
@@ -22,7 +24,7 @@ Die App ist ein eigenes SFSE-Plugin (`StarPhoneSquadLink.dll`) und nutzt die App
 
 - Starfield mit [SFSE](https://www.nexusmods.com/starfield/mods/106)
 - StarPhone Pro Max (mit ihren eigenen Voraussetzungen)
-- Für Folgen / Position halten / Entlassen / Anheuern / Hauptbegleiter / Affinität: The Gang's All Here (siehe unten)
+- Für mehrere Follower und *Als Hauptbegleiter*: The Gang's All Here
 
 ## Installation
 
@@ -47,23 +49,27 @@ Nachricht bei kampfunfähig.
 ## Befehle und The Gang's All Here: `StarPhoneSquadLink.ini`
 
 Beim ersten Start legt die App `Data\SFSE\Plugins\StarPhoneSquadLink.ini` an. Jeder Befehl ist dort eine
-Konsolenzeile; `{id}` steht für die Referenz-ID des Mitglieds. Ohne Eintrag ist der Befehl in der App grau.
+Konsolenzeile: `{id}` steht für die Referenz-ID des Mitglieds, `{name}` für den Namen, `{first}` für den Vornamen
+(„Sam“ bei „Sam Coe“). Ohne Eintrag fehlt der Befehl in der App. Voreingestellt:
 
 ```ini
-[constellation]
-names = Sarah Morgan; Sam Coe; Barrett; Andreja
-
 [commands]
-; Zu mir holen / Sammeln (geht ohne TGAH)
+; Zu mir holen / Sammeln
 rally = {id}.moveto player
 inventory = {id}.openactorcontainer 1
-; Funktionen von TGAH eintragen
-hold = cqf <Quest> "<Script>.<Funktion>" {id}
-; leer: der Einzelbefehl für jedes Mitglied
-hold_all =
+; das Folgen-System des Spiels (Quest SQ_Followers), das auch TGAH nutzt
+follow = cqf SQ_Followers "SQ_FollowersScript.CommandFollow" {id}
+hold = cqf SQ_Followers "SQ_FollowersScript.CommandWait" {id}
+follow_all = cqf SQ_Followers "SQ_FollowersScript.AllFollowersFollow"
+hold_all = cqf SQ_Followers "SQ_FollowersScript.AllFollowersWait"
+; Hauptbegleiter über TGAH (SetMCAndreja / SetMCBarrett / SetMCSam / SetMCSarah)
+main = cgf "Aurie:TGAH:Util.SetMC{first}"
 ```
 
-Kommentare stehen in eigenen Zeilen (mit `;` am Anfang). Mehrere Zeilen für einen Befehl mit ` | ` trennen. Die Datei wird bei Updates nicht überschrieben.
+`..._all` ist der Befehl für den ganzen Trupp; leer = der Einzelbefehl für jedes Mitglied. Mehrere Zeilen für einen
+Befehl mit ` | ` trennen, Kommentare in eigene Zeilen (mit `;` am Anfang). Unter `[constellation] names` steht, wer
+als Constellation gilt. Die Datei bleibt bei Updates erhalten; nur eine Datei aus 0.1.0 (ohne `[general] version`)
+wird durch die neuen Vorgaben ersetzt und als `.bak` aufgehoben.
 
 ## Avatare
 
@@ -74,7 +80,7 @@ Ein Bild pro Mitglied als PNG oder JPG im Hochformat 4:5 (z. B. 320 × 400) nach
 ## Wie die App den Trupp erkennt
 
 - **Im Trupp:** alle, die das Spiel gerade als Begleiter führt (Teammate), plus alle, denen Squad Link *Position
-  halten* gesagt hat.
+  halten* gesagt hat. *Folgt* / *Hält Position* kommt aus dem Folgen-Zustand des Spiels (`FollowerState`).
 - **Verfügbar:** die Crew deines Heimatschiffs und alle, die schon einmal im Trupp waren (pro Charakter gemerkt).
   Nie getroffene oder nie angeheuerte Crew erscheint nicht.
 - **Zustand:** Lebenspunkte aktuell / maximal; *DOWN* bei Bleedout.

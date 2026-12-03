@@ -81,7 +81,14 @@ namespace Squad
 		m_config = Config::Defaults();
 		const auto path = PathFromUtf8(m_host.DataDir()) / kIniName;
 		if (const auto text = ReadFile(path, 1u << 20)) {
+			m_config.version = 0;  // the file's own
 			m_config.Parse(*text);
+			if (m_config.version < kConfigVersion) {
+				// an older file: keep it as .bak and write the new defaults
+				WriteFile(PathFromUtf8(Utf8(path) + ".bak"), *text);
+				m_config = Config::Defaults();
+				if (WriteFile(path, Config::DefaultText())) m_host.Log(std::string("updated ") + kIniName + " (old one kept as .bak)");
+			}
 		} else if (WriteFile(path, Config::DefaultText())) {
 			m_host.Log(std::string("wrote ") + kIniName + " with the default commands");
 		}
@@ -196,7 +203,8 @@ namespace Squad
 			}
 			if (m.name.empty() && ki != m_known.end()) m.name = ki->second;
 			m.group = m_config.IsConstellation(m.name) ? Group::kConstellation : Group::kCrew;
-			m.holding = m_holding.count(a_id) > 0;
+			// waiting: the game's follower state when it is known, else what Squad Link told them
+			m.holding = li != byId.end() && li->second->waiting >= 0 ? li->second->waiting == 1 : m_holding.count(a_id) > 0;
 			return m;
 		};
 
@@ -209,7 +217,15 @@ namespace Squad
 			active.push_back(std::move(m));
 			inSquad.insert(l.id);
 		}
-		// members told to hold position stay in the squad (the game may drop their teammate flag while they wait)
+		// members told to hold position stay in the squad (the game may drop their teammate flag while they wait),
+		// until the game says they follow again (or were dismissed some other way)
+		bool pruned = false;
+		for (auto it = m_holding.begin(); it != m_holding.end();) {
+			const auto li = byId.find(*it);
+			if (li != byId.end() && li->second->waiting == 0 && !li->second->teammate) it = m_holding.erase(it), pruned = true;
+			else ++it;
+		}
+		if (pruned) SaveCharacter();
 		for (const auto id : m_holding) {
 			if (inSquad.count(id)) continue;
 			Member m = make(id);
@@ -326,27 +342,31 @@ namespace Squad
 	std::vector<App::Item> App::SquadItems() const
 	{
 		std::vector<Item> v;
+		// only the commands set up in the ini
 		for (const Cmd c : { Cmd::kFollow, Cmd::kHold, Cmd::kRally, Cmd::kAffinity, Cmd::kDismiss })
-			v.push_back({ c, CmdLabel(c, true), m_config.HasSquad(c), c == Cmd::kDismiss });
+			if (m_config.HasSquad(c)) v.push_back({ c, CmdLabel(c, true), true, c == Cmd::kDismiss });
 		return v;
 	}
 
 	std::vector<App::Item> App::MemberItems(const Member& m) const
 	{
+		// only the commands set up in the ini
 		std::vector<Item> v;
 		const bool        con = m.group == Group::kConstellation;
+		auto              add = [&](Cmd c, bool a_enabled = true, bool a_danger = false) {
+            if (m_config.Has(c)) v.push_back({ c, CmdLabel(c, false), a_enabled, a_danger });
+		};
 		if (m.active) {
-			const Cmd hf = m.holding ? Cmd::kFollow : Cmd::kHold;
-			v.push_back({ hf, CmdLabel(hf, false), m_config.Has(hf) });
-			v.push_back({ Cmd::kRally, CmdLabel(Cmd::kRally, false), m_config.Has(Cmd::kRally) });
-			v.push_back({ Cmd::kInventory, CmdLabel(Cmd::kInventory, false), m_config.Has(Cmd::kInventory) });
-			if (con && m.id != m_main) v.push_back({ Cmd::kMain, CmdLabel(Cmd::kMain, false), m_config.Has(Cmd::kMain) });
-			if (con) v.push_back({ Cmd::kFix, CmdLabel(Cmd::kFix, false), m_config.Has(Cmd::kFix) });
-			v.push_back({ Cmd::kDismiss, CmdLabel(Cmd::kDismiss, false), m_config.Has(Cmd::kDismiss), true });
+			add(m.holding ? Cmd::kFollow : Cmd::kHold);
+			add(Cmd::kRally);
+			add(Cmd::kInventory);
+			if (con && m.id != m_main) add(Cmd::kMain);
+			if (con) add(Cmd::kFix);
+			add(Cmd::kDismiss, true, true);
 		} else {
-			v.push_back({ Cmd::kHire, CmdLabel(Cmd::kHire, false), m_config.Has(Cmd::kHire) && !m.locked });
-			v.push_back({ Cmd::kRally, CmdLabel(Cmd::kRally, false), m_config.Has(Cmd::kRally) && !m.locked });
-			if (con && m.id != m_main) v.push_back({ Cmd::kMain, CmdLabel(Cmd::kMain, false), m_config.Has(Cmd::kMain) && !m.locked });
+			add(Cmd::kHire, !m.locked);
+			add(Cmd::kRally, !m.locked);
+			if (con && m.id != m_main) add(Cmd::kMain, !m.locked);
 		}
 		return v;
 	}
@@ -363,7 +383,10 @@ namespace Squad
 
 	void App::RunMember(Cmd a_cmd, uint32_t a_id)
 	{
-		const auto lines = m_config.Lines(a_cmd, a_id);
+		Config::Target who{ a_id, {} };
+		for (const auto& m : m_members)
+			if (m.id == a_id) who.name = m.name;
+		const auto lines = m_config.Lines(a_cmd, who);
 		if (lines.empty()) {
 			NotSetUp(a_cmd);
 			return;
@@ -389,10 +412,11 @@ namespace Squad
 
 	void App::RunSquad(Cmd a_cmd)
 	{
-		std::vector<uint32_t> ids;
+		std::vector<uint32_t>       ids;
+		std::vector<Config::Target> who;
 		for (const auto& m : m_members)
-			if (m.active) ids.push_back(m.id);
-		const auto lines = m_config.SquadLines(a_cmd, ids);
+			if (m.active) ids.push_back(m.id), who.push_back({ m.id, m.name });
+		const auto lines = m_config.SquadLines(a_cmd, who);
 		if (!m_config.HasSquad(a_cmd)) {
 			NotSetUp(a_cmd);
 			return;
@@ -486,20 +510,20 @@ namespace Squad
 		const Member* sel = Selected();
 		if (m_menu && sel) {
 			const auto items = MemberItems(*sel);
+			if (items.empty()) {
+				m_menu = false;
+				Redraw();
+				return 1;
+			}
 			switch (a_key) {
 			case kUp: m_menuSel = (m_menuSel + int(items.size()) - 1) % int(items.size()); break;
 			case kDown: m_menuSel = (m_menuSel + 1) % int(items.size()); break;
 			case kEnter: {
 				const Item& it = items[std::size_t(std::clamp(m_menuSel, 0, int(items.size()) - 1))];
-				if (!it.enabled && it.cmd == Cmd::kHire && m_config.Has(Cmd::kHire)) {
-					m_host.Sound("back");  // locked by a mission
+				if (!it.enabled) {
+					m_host.Sound("back");  // locked in for a mission
 					return 1;
 				}
-				if (!it.enabled && !m_config.Has(it.cmd)) {
-					NotSetUp(it.cmd);
-					return 1;
-				}
-				if (!it.enabled) return 1;
 				if (it.cmd == Cmd::kDismiss) {
 					m_pending = sel->id;
 					m_host.Dialog("dismiss", sel->name + T(" entlassen?", ": dismiss?"),
@@ -531,6 +555,11 @@ namespace Squad
 
 		if (m_button >= 0) {
 			const auto items = SquadItems();
+			if (items.empty()) m_button = -1;
+		}
+		if (m_button >= 0) {
+			const auto items = SquadItems();
+			m_button = std::min(m_button, int(items.size()) - 1);
 			switch (a_key) {
 			case kLeft: m_button = std::max(0, m_button - 1); break;
 			case kRight: m_button = std::min(int(items.size()) - 1, m_button + 1); break;
@@ -566,7 +595,10 @@ namespace Squad
 
 		switch (a_key) {
 		case kUp:
-			if (cur <= 0) m_button = 0;
+			if (cur <= 0) {
+				if (SquadItems().empty()) return 1;
+				m_button = 0;
+			}
 			else m_selId = m_members[std::size_t(members[std::size_t(cur - 1)])].id;
 			break;
 		case kDown:
@@ -580,7 +612,7 @@ namespace Squad
 			FixSelection();
 			break;
 		case kEnter:
-			if (!sel) return 1;
+			if (!sel || MemberItems(*sel).empty()) return 1;
 			m_menu = true;
 			m_menuSel = 0;
 			break;
@@ -818,8 +850,6 @@ namespace Squad
 			else
 				s.prompts = { { kArrowsLR, T("Gruppe", "Group") }, { kArrowsUD, T("Wählen", "Select") }, { "Enter", T("Befehle", "Orders") },
 					{ back, T("Zurück", "Back") } };
-			if (!m_config.Has(Cmd::kFollow) && !m_config.Has(Cmd::kHold) && !m_config.Has(Cmd::kDismiss))
-				s.promptsLeft = T("TGAH-Befehle: StarPhoneSquadLink.ini", "TGAH commands: StarPhoneSquadLink.ini");
 			draw = [s = std::move(s), w, h]() { return DrawSquad(s, w, h); };
 		}
 

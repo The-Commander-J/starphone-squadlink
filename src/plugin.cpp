@@ -69,6 +69,31 @@ namespace
 		return info;
 	}
 
+	// the game's follower state (SQ_FollowersScript: actor value FollowerState, iFollower_Com_Wait / _Follow)
+	struct FollowerState
+	{
+		RE::ActorValueInfo* av = nullptr;
+		float               wait = -1, follow = -1;
+		bool                ok = false;
+	};
+
+	const FollowerState& Followers()
+	{
+		static FollowerState fs;
+		static bool          tried = false;
+		if (!tried) {
+			tried = true;
+			fs.av = RE::TESForm::LookupByEditorID<RE::ActorValueInfo>("FollowerState");
+			auto* wait = RE::TESForm::LookupByEditorID<RE::TESGlobal>("iFollower_Com_Wait");
+			auto* follow = RE::TESForm::LookupByEditorID<RE::TESGlobal>("iFollower_Com_Follow");
+			if (wait) fs.wait = wait->GetValue();
+			if (follow) fs.follow = follow->GetValue();
+			fs.ok = fs.av && wait && follow;
+			REX::INFO("follower state: {} (wait {}, follow {})", fs.ok ? "found" : "not found", fs.wait, fs.follow);
+		}
+		return fs;
+	}
+
 	Squad::Live Read(RE::Actor* a_actor, RE::Actor* a_player, bool a_loaded, RE::ActorValueInfo* a_health, RE::ActorValueInfo* a_locked)
 	{
 		Squad::Live l;
@@ -84,6 +109,10 @@ namespace
 			if (max > 0) l.health = std::clamp(cur / max, 0.0f, 1.0f);
 		}
 		if (a_locked) l.locked = a_actor->GetActorValue(*a_locked) > 0;
+		if (const auto& fs = Followers(); fs.ok) {
+			const float v = a_actor->GetActorValue(*fs.av);
+			l.waiting = v == fs.wait ? 1 : v == fs.follow ? 0 : -1;
+		}
 		if (a_loaded && a_player && a_actor->parentCell && a_player->parentCell) {
 			const auto  p = a_actor->GetPosition(), q = a_player->GetPosition();
 			const float dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z;

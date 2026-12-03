@@ -83,12 +83,18 @@ namespace Squad
 			   "; [constellation] names: wer unter \"Constellation\" steht (alle anderen unter \"Crew\"), mit ; getrennt.\n"
 			   ";   Who is listed under \"Constellation\" (everyone else under \"Crew\"), separated by ;\n"
 			   ";\n"
-			   "; [commands]: Konsolenzeilen. {id} = Referenz-ID des Mitglieds (8 Hex-Ziffern). Mehrere Zeilen mit \" | \" trennen.\n"
-			   ";   Leer = der Befehl ist ausgegraut. \"..._all\" = Befehl fuer den ganzen Trupp; leer = der Einzelbefehl fuer jeden.\n"
-			   ";   Console lines. {id} = the member's reference id. Separate several lines with \" | \". Empty = greyed out.\n"
-			   ";   \"..._all\" = for the whole squad; empty = the single command for each member.\n"
-			   ";   follow / hold / main / fix / dismiss / hire / affinity: Funktionen von \"The Gang's All Here\" eintragen,\n"
-			   ";   z. B. cqf <Quest> \"<Script>.<Funktion>\" {id}\n"
+			   "; [commands]: Konsolenzeilen. {id} = Referenz-ID des Mitglieds, {name} = Name, {first} = Vorname (\"Sam\" bei \"Sam Coe\").\n"
+			   ";   Mehrere Zeilen mit \" | \" trennen. Leer = der Befehl fehlt in der App.\n"
+			   ";   \"..._all\" = Befehl fuer den ganzen Trupp; leer = der Einzelbefehl fuer jedes Mitglied.\n"
+			   ";   Console lines. {id} = the member's reference id, {name} = name, {first} = first name. Separate several\n"
+			   ";   lines with \" | \". Empty = the command is not shown. \"..._all\" = for the whole squad.\n"
+			   ";\n"
+			   ";   follow / hold: das Folgen-System des Spiels (Quest SQ_Followers), das auch The Gang's All Here nutzt.\n"
+			   ";   main: Hauptbegleiter ueber The Gang's All Here (Aurie:TGAH:Util.SetMC<Vorname>).\n"
+			   ";   dismiss / hire / fix / affinity: The Gang's All Here bietet dafuer keine Funktion an; leer = nicht gezeigt.\n"
+			   "\n"
+			   "[general]\n"
+			   "version = 2\n"
 			   "\n"
 			   "[constellation]\n"
 			   "names = Sarah Morgan; Sam Coe; Barrett; Andreja\n"
@@ -100,15 +106,15 @@ namespace Squad
 			   "[commands]\n"
 			   "rally = {id}.moveto player\n"
 			   "inventory = {id}.openactorcontainer 1\n"
-			   "follow =\n"
-			   "hold =\n"
-			   "main =\n"
+			   "follow = cqf SQ_Followers \"SQ_FollowersScript.CommandFollow\" {id}\n"
+			   "hold = cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" {id}\n"
+			   "main = cgf \"Aurie:TGAH:Util.SetMC{first}\"\n"
 			   "fix =\n"
 			   "dismiss =\n"
 			   "hire =\n"
 			   "affinity =\n"
-			   "follow_all =\n"
-			   "hold_all =\n"
+			   "follow_all = cqf SQ_Followers \"SQ_FollowersScript.AllFollowersFollow\"\n"
+			   "hold_all = cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"\n"
 			   "rally_all =\n"
 			   "dismiss_all =\n"
 			   "affinity_all =\n";
@@ -131,6 +137,8 @@ namespace Squad
 				constellation.clear();
 				for (const auto& n : Split(value, ';'))
 					if (!Trim(n).empty()) constellation.push_back(Trim(n));
+			} else if (section == "general" && key == "version") {
+				version = std::atoi(value.c_str());
 			} else if (section == "status" && key == "locked_av") {
 				lockedAv = value;
 			} else if (section == "commands") {
@@ -148,11 +156,19 @@ namespace Squad
 
 	namespace
 	{
-		std::vector<std::string> Expand(const std::string& a_template, uint32_t a_id)
+		void ReplaceAll(std::string& a_text, const std::string& a_what, const std::string& a_with)
+		{
+			for (std::size_t p = 0; (p = a_text.find(a_what, p)) != std::string::npos; p += a_with.size()) a_text.replace(p, a_what.size(), a_with);
+		}
+
+		std::vector<std::string> Expand(const std::string& a_template, const Config::Target& a_who)
 		{
 			std::vector<std::string> out;
 			std::string              all = a_template;
-			for (std::size_t p; (p = all.find("{id}")) != std::string::npos;) all.replace(p, 4, Hex8(a_id));
+			const std::string        name = Trim(a_who.name);
+			ReplaceAll(all, "{id}", Hex8(a_who.id));
+			ReplaceAll(all, "{name}", name);
+			ReplaceAll(all, "{first}", name.substr(0, name.find(' ')));
 			for (std::size_t s = 0; s <= all.size();) {
 				std::size_t e = all.find(" | ", s);
 				if (e == std::string::npos) e = all.size();
@@ -164,11 +180,11 @@ namespace Squad
 		}
 	}
 
-	std::vector<std::string> Config::Lines(Cmd a_cmd, uint32_t a_id) const
+	std::vector<std::string> Config::Lines(Cmd a_cmd, const Target& a_who) const
 	{
 		const auto it = commands.find(CmdKey(a_cmd));
 		if (it == commands.end() || Trim(it->second).empty()) return {};
-		return Expand(it->second, a_id);
+		return Expand(it->second, a_who);
 	}
 
 	bool Config::Has(Cmd a_cmd) const
@@ -183,18 +199,20 @@ namespace Squad
 		return (it != commands.end() && !Trim(it->second).empty()) || Has(a_cmd);
 	}
 
-	std::vector<std::string> Config::SquadLines(Cmd a_cmd, const std::vector<uint32_t>& a_ids) const
+	std::vector<std::string> Config::SquadLines(Cmd a_cmd, const std::vector<Target>& a_who) const
 	{
 		std::vector<std::string> out;
 		const auto               it = commands.find(std::string(CmdKey(a_cmd)) + "_all");
 		if (it != commands.end() && !Trim(it->second).empty()) {
-			if (it->second.find("{id}") == std::string::npos) return Expand(it->second, 0);
-			for (const auto id : a_ids)
-				for (auto& l : Expand(it->second, id)) out.push_back(std::move(l));
+			const bool each = it->second.find("{id}") != std::string::npos || it->second.find("{name}") != std::string::npos ||
+			                  it->second.find("{first}") != std::string::npos;
+			if (!each) return Expand(it->second, {});
+			for (const auto& w : a_who)
+				for (auto& l : Expand(it->second, w)) out.push_back(std::move(l));
 			return out;
 		}
-		for (const auto id : a_ids)
-			for (auto& l : Lines(a_cmd, id)) out.push_back(std::move(l));
+		for (const auto& w : a_who)
+			for (auto& l : Lines(a_cmd, w)) out.push_back(std::move(l));
 		return out;
 	}
 }

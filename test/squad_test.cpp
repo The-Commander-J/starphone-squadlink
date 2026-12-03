@@ -146,14 +146,18 @@ namespace
 
 		Config c = Config::Defaults();
 		CHECK(c.IsConstellation("sarah morgan") && c.IsConstellation("Andreja") && !c.IsConstellation("Vasco"));
-		CHECK(c.Lines(Cmd::kRally, 0x5986) == std::vector<std::string>{ "00005986.moveto player" });
-		CHECK(c.Lines(Cmd::kHold, 0x5986).empty() && !c.Has(Cmd::kHold) && !c.HasSquad(Cmd::kHold));
-		CHECK(c.SquadLines(Cmd::kRally, { 1, 2 }) == (std::vector<std::string>{ "00000001.moveto player", "00000002.moveto player" }));
+		CHECK(c.Lines(Cmd::kRally, { 0x5986, "Sarah Morgan" }) == std::vector<std::string>{ "00005986.moveto player" });
+		CHECK(c.Lines(Cmd::kHold, { 0x5986, "Sarah Morgan" }) == std::vector<std::string>{ "cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" 00005986" });
+		CHECK(c.Lines(Cmd::kMain, { 0x5987, "Sam Coe" }) == std::vector<std::string>{ "cgf \"Aurie:TGAH:Util.SetMCSam\"" });
+		CHECK(c.SquadLines(Cmd::kHold, { { 1, "A" }, { 2, "B" } }) == std::vector<std::string>{ "cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"" });
+		CHECK(c.SquadLines(Cmd::kRally, { { 1, "A" }, { 2, "B" } }) == (std::vector<std::string>{ "00000001.moveto player", "00000002.moveto player" }));
+		CHECK(!c.Has(Cmd::kDismiss) && !c.HasSquad(Cmd::kDismiss) && !c.Has(Cmd::kHire) && !c.HasSquad(Cmd::kAffinity));
 
-		c.Parse("[constellation]\nnames = Sarah Morgan; Vasco\n[commands]\nhold = cqf TGAH \"TGAH:Main.Wait\" {id} | {id}.evp\nhold_all = cqf TGAH \"TGAH:Main.WaitAll\"\n");
+		c.Parse("[constellation]\nnames = Sarah Morgan; Vasco\n[commands]\nhold = cqf TGAH \"TGAH:Main.Wait\" {id} | {id}.evp\nhold_all = cqf TGAH \"TGAH:Main.WaitAll\"\ndismiss_all = say {name}\n");
 		CHECK(c.IsConstellation("VASCO") && !c.IsConstellation("Andreja"));
-		CHECK(c.Lines(Cmd::kHold, 0xAB) == (std::vector<std::string>{ "cqf TGAH \"TGAH:Main.Wait\" 000000AB", "000000AB.evp" }));
-		CHECK(c.SquadLines(Cmd::kHold, { 1, 2 }) == std::vector<std::string>{ "cqf TGAH \"TGAH:Main.WaitAll\"" });
+		CHECK(c.Lines(Cmd::kHold, { 0xAB, "X" }) == (std::vector<std::string>{ "cqf TGAH \"TGAH:Main.Wait\" 000000AB", "000000AB.evp" }));
+		CHECK(c.SquadLines(Cmd::kHold, { { 1, "A" }, { 2, "B" } }) == std::vector<std::string>{ "cqf TGAH \"TGAH:Main.WaitAll\"" });
+		CHECK(c.SquadLines(Cmd::kDismiss, { { 1, "A" }, { 2, "B" } }) == (std::vector<std::string>{ "say A", "say B" }));
 
 		const auto crew = ParseCrew(R"([{"id":"0000ABCD","name":"Vasco","where":"Frontier","dead":false,"distance":14.5},{"id":"x","name":""}])");
 		CHECK(crew.size() == 1 && crew[0].id == 0xABCD && crew[0].where == "Frontier" && crew[0].distance > 14);
@@ -184,9 +188,12 @@ namespace
 		std::filesystem::remove_all(host.dir);
 		std::filesystem::create_directories(host.dir);
 		WriteAvatar(host.dir);
+		// a file from 0.1.0 (no version, empty commands) is replaced, the old one kept
+		WriteFile(std::filesystem::path(host.dir) / kIniName, "[commands]\nrally = {id}.moveto player\nhold =\n");
 		App app(host);
 		app.Start();
-		CHECK(std::filesystem::exists(std::filesystem::path(host.dir) / kIniName));
+		CHECK(std::filesystem::exists(std::filesystem::path(host.dir) / (std::string(kIniName) + ".bak")));
+		CHECK(app.CurrentConfig().Has(Cmd::kHold) && app.CurrentConfig().version == kConfigVersion);
 		CHECK(host.timers["watch"] == 3000);
 
 		// no character: a message
@@ -229,25 +236,39 @@ namespace
 		Key(app, kUp);
 		Key(app, kUp);
 
-		// rally from the member menu works without TGAH: a moveto
-		Key(app, kDown);  // Sam Coe
+		// Sam Coe: hold position, rally, main companion from the member menu
+		Key(app, kDown);
 		CHECK(app.SelectedId() == 0x5987);
 		Key(app, kEnter);
 		CHECK(app.MenuOpen());
 		Save(host, "squad_2_menu_de.png");
-		Key(app, kEnter);  // "Position halten" is not set up: a dialog says where to put it
-		CHECK(host.dialogTag == "info" && host.dialogText.find("hold") != std::string::npos && host.console.empty());
-		Key(app, kDown);  // "Zu mir holen"
+		Key(app, kEnter);  // Position halten
+		CHECK(host.console.size() == 1 && host.console.back() == "cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" 00005987");
+		CHECK(app.Holding().count(0x5987) == 1 && Find(app, "Sam Coe")->holding && !app.MenuOpen());
 		Key(app, kEnter);
-		CHECK(host.console.size() == 1 && host.console.back() == "00005987.moveto player");
-		CHECK(!app.MenuOpen());
+		Key(app, kDown);  // Zu mir holen
+		Key(app, kEnter);
+		CHECK(host.console.back() == "00005987.moveto player");
+		Key(app, kEnter);
+		for (int i = 0; i < 3; ++i) Key(app, kDown);  // Folgen, Zu mir holen, Inventar, Als Hauptbegleiter
+		Key(app, kEnter);
+		CHECK(host.console.back() == "cgf \"Aurie:TGAH:Util.SetMCSam\"" && app.MainId() == 0x5987);
+		// the game's follower state wins over what Squad Link remembers
+		host.world[0x5987].waiting = 0;
+		Tick(app);
+		CHECK(!Find(app, "Sam Coe")->holding);
+		host.world[0x5987].waiting = 1;
+		Tick(app);
+		CHECK(Find(app, "Sam Coe")->holding);
+		host.world[0x5987].waiting = -1;
+		Tick(app);
 
 		// the available section: scroll down to Barrett
 		for (int i = 0; i < 5; ++i) Key(app, kDown);
-		CHECK(app.SelectedId() == 0x6001 || app.SelectedId() == 0x6002);
+		CHECK(app.SelectedId() == 0x6001);
 		Save(host, "squad_5_available_de.png");
 
-		// the squad buttons: up from the first row
+		// the squad buttons: up from the first row (Folgen, Position halten, Sammeln)
 		for (int i = 0; i < 10; ++i) Key(app, kUp);
 		CHECK(app.FocusButton() == 0);
 		Key(app, kRight);
@@ -255,43 +276,34 @@ namespace
 		host.console.clear();
 		Key(app, kEnter);
 		CHECK(host.console.size() == 5);  // everyone in the squad
-		Key(app, kRight);
-		Key(app, kRight);  // Alle entlassen: not set up
+		Key(app, kRight);  // nothing further right
+		Key(app, kLeft);   // Position halten
+		host.console.clear();
 		Key(app, kEnter);
-		CHECK(host.dialogTag == "info");
+		CHECK(host.console.size() == 1 && host.console[0] == "cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"");
+		Key(app, kLeft);  // Folgen
+		Key(app, kEnter);
+		CHECK(host.console.back() == "cqf SQ_Followers \"SQ_FollowersScript.AllFollowersFollow\"");
 		Key(app, kDown);
 		CHECK(app.FocusButton() == -1);
 
-		// the commands of The Gang's All Here from the ini
+		// a dismiss command from the ini: the menu shows it, and it asks first
 		{
-			const std::string ini = Config::DefaultText() + "\n[commands]\nhold = cqf TGAH \"Wait\" {id}\nfollow = cqf TGAH \"Follow\" {id}\ndismiss = cqf TGAH \"Dismiss\" {id}\n";
+			const std::string ini = Config::DefaultText() + "\n[commands]\ndismiss = cqf TGAH \"Dismiss\" {id}\n";
 			WriteFile(std::filesystem::path(host.dir) / kIniName, ini);
 			App app2(host);
 			app2.Start();
 			Open(app2);
-			CHECK(app2.CurrentConfig().Has(Cmd::kHold));
-			host.console.clear();
-			Key(app2, kEnter);  // menu of Andreja
-			Key(app2, kEnter);  // Position halten
-			CHECK(host.console.size() == 1 && host.console[0] == "cqf TGAH \"Wait\" 000059A9");
-			CHECK(app2.Holding().count(0x59A9) == 1);
+			CHECK(app2.CurrentConfig().Has(Cmd::kDismiss));
+			CHECK(app2.SelectedId() == 0x5987);  // the main companion comes first
 			Key(app2, kEnter);
-			Key(app2, kEnter);  // now "Folgen"
-			CHECK(host.console.back() == "cqf TGAH \"Follow\" 000059A9" && app2.Holding().empty());
-			// dismiss asks first
-			Key(app2, kEnter);
-			Key(app2, kUp);  // wraps to the last item: Entlassen
+			Key(app2, kUp);     // wraps to the last item: Entlassen
 			Key(app2, kEnter);
 			CHECK(host.dialogTag == "dismiss");
 			Dialog(app2, "dismiss", 0);
-			CHECK(host.console.back() == "cqf TGAH \"Dismiss\" 000059A9");
-			// the squad: hold position for everyone (no _all entry: each one)
-			host.console.clear();
-			for (int i = 0; i < 10; ++i) Key(app2, kUp);
-			Key(app2, kRight);
-			Key(app2, kEnter);
-			CHECK(host.console.size() == 5);
+			CHECK(host.console.back() == "cqf TGAH \"Dismiss\" 00005987" && app2.MainId() == 0);
 			Save(host, "squad_6_holding_de.png");
+			WriteFile(std::filesystem::path(host.dir) / kIniName, Config::DefaultText());
 		}
 
 		// combat, the crew tab, in English
