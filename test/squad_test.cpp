@@ -396,7 +396,7 @@ namespace
 		host.w = 1332, host.h = 990;
 		Open(app);
 		Save(host, "squad_9_square_de.png");
-		CHECK(host.timers["anim"] == 200);
+		CHECK(host.timers["anim"] == 100);
 
 		// the phone of the first test: 636 x 566 (screen_aspect 0.88, rotated)
 		app.OnEvent({ kClose, "", 0, 0, "" });
@@ -405,7 +405,7 @@ namespace
 		Open(app);
 		Save(host, "squad_10_small_de.png");
 		for (int i = 0; i < 2; ++i) Key(app, kDown);  // Lyria
-		for (int i = 0; i < 7; ++i) app.OnEvent({ kTimer, "anim", 0, 0, "" });
+		for (int i = 0; i < 14; ++i) app.OnEvent({ kTimer, "anim", 0, 0, "" });
 		Save(host, "squad_11_small_long_name_de.png");
 
 		// upright screen

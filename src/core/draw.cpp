@@ -13,7 +13,7 @@ namespace Squad
 
 		// the size everything scales with: the shorter side, on a landscape screen at most as if it were 1332 wide (a
 		// nearly square screen keeps the proportions of 1332 x 737 and gets more room for the lists)
-		float Ref(int W, int H) { return W > H ? std::min(float(H) * 1.15f, float(W) * 737.0f / 720.0f) : float(std::min(W, H)); }
+		float Ref(int W, int H) { return W > H ? std::min(float(H) * 1.07f, float(W) * 737.0f / 775.0f) : float(std::min(W, H)); }
 
 		// the frame every page shares: header with the four-colour stripe, key help at the bottom where the phone
 		// draws its own (8 % of its screen high, 1.5 % above the bottom; the phone's screen is ours plus its status bar)
@@ -165,7 +165,7 @@ namespace Squad
 			}
 		}
 
-		// a text that does not fit runs through, one character every other step (two fifths of a second)
+		// a text that does not fit runs through, one character every fourth step (two fifths of a second)
 		std::string Marquee(Canvas& c, const std::string& a_text, float f, int w, int a_phase)
 		{
 			if (c.TextWidth(a_text, f) <= w || a_phase < 0) return c.Fit(a_text, f, w);
@@ -173,7 +173,7 @@ namespace Squad
 			std::vector<std::size_t> starts;  // code point starts
 			for (std::size_t i = 0; i < loop.size(); ++i)
 				if ((static_cast<unsigned char>(loop[i]) & 0xC0) != 0x80) starts.push_back(i);
-			const std::size_t k = starts[std::size_t(a_phase / 2) % starts.size()];
+			const std::size_t k = starts[std::size_t(a_phase / 4) % starts.size()];
 			std::string       t = loop.substr(k) + loop.substr(0, k);
 			while (!t.empty() && c.TextWidth(t, f) > w) {
 				std::size_t e = t.size() - 1;
@@ -194,25 +194,31 @@ namespace Squad
 			const bool flat = !d.active || d.cond == Condition::kDown;
 			Rgb        col = !d.active ? kGrey : CondInk(d.cond);
 			if (d.active && d.cond == Condition::kNominal && d.combat) col = Rgb{ 243, 160, 62 };
-			// heart rate and spike height (0..1); the box shows three seconds, one step (a redraw) is a fifth of a second
-			float bpm = 66, amp = 0.45f;
+			// heart rate and spike height (0..1); the box shows three seconds, one step (a redraw) is a tenth of a second.
+			// Every member has a heart of their own (from the id): rate, height and the shape of the waves differ.
+			auto  hash = [](uint32_t x, uint32_t k) { x ^= k * 0x9E3779B9u; x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16; return float(x & 0xFFFF) / 65535.0f; };
+			const uint32_t id = d.seed;
+			float bpm = 60 + 14 * hash(id, 1), amp = 0.4f + 0.12f * hash(id, 2);
 			if (d.active) {
-				if (d.cond == Condition::kCaution) bpm = 92, amp = 0.6f;
-				if (d.cond == Condition::kCritical) bpm = 128, amp = 0.85f;
-				if (d.combat) bpm += 30, amp = std::min(0.95f, amp + 0.25f);
+				if (d.cond == Condition::kCaution) bpm += 24, amp += 0.15f;
+				if (d.cond == Condition::kCritical) bpm += 60, amp += 0.38f;
+				if (d.combat) bpm += 26 + 10 * hash(id, 3), amp += 0.22f;
 			}
+			amp = std::min(0.95f, amp);
+			const float pH = 0.08f + 0.1f * hash(id, 4), tH = 0.15f + 0.15f * hash(id, 5), qrs = 0.8f + 0.5f * hash(id, 6), sD = 0.25f + 0.2f * hash(id, 7);
 			const float beats = bpm / 60.0f * 3.0f;
 			const float period = float(w) / beats;
-			const float shift = std::fmod(float(d.phase) * float(w) / 15.0f, period);
+			const float shift = std::fmod(float(d.phase) * float(w) / 30.0f + hash(id, 8) * period, period);
 			const int   mid = y + h * 3 / 5, t = std::max(2, int(2.5f * s));
 			auto        wave = [&](float u) {  // u: 0..1 within one beat; returns -1..1 (up is positive)
                 if (flat) return 0.0f;
-                if (u > 0.08f && u < 0.16f) return 0.12f * std::sin((u - 0.08f) / 0.08f * 3.14159f);    // P
-                if (u > 0.22f && u < 0.25f) return -0.15f * (u - 0.22f) / 0.03f;                           // Q
-                if (u >= 0.25f && u < 0.29f) return -0.15f + 1.15f * (u - 0.25f) / 0.04f;                  // R up
-                if (u >= 0.29f && u < 0.33f) return 1.0f - 1.35f * (u - 0.29f) / 0.04f;                   // R down
-                if (u >= 0.33f && u < 0.36f) return -0.35f + 0.35f * (u - 0.33f) / 0.03f;                 // S
-                if (u > 0.45f && u < 0.62f) return 0.22f * std::sin((u - 0.45f) / 0.17f * 3.14159f);      // T
+                const float r0 = 0.25f, rw = 0.04f * qrs;  // the R spike: start, half width
+                if (u > 0.08f && u < 0.16f) return pH * std::sin((u - 0.08f) / 0.08f * 3.14159f);                // P
+                if (u > r0 - 0.03f && u < r0) return -0.15f * (u - (r0 - 0.03f)) / 0.03f;                          // Q
+                if (u >= r0 && u < r0 + rw) return -0.15f + 1.15f * (u - r0) / rw;                                  // R up
+                if (u >= r0 + rw && u < r0 + 2 * rw) return 1.0f - (1.0f + sD) * (u - r0 - rw) / rw;               // R down
+                if (u >= r0 + 2 * rw && u < r0 + 2 * rw + 0.03f) return -sD + sD * (u - r0 - 2 * rw) / 0.03f;      // S
+                if (u > 0.45f && u < 0.62f) return tH * std::sin((u - 0.45f) / 0.17f * 3.14159f);                // T
                 return 0.0f;
 			};
 			int lastY = -1;

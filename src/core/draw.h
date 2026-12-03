@@ -44,6 +44,7 @@ namespace Squad
 		std::vector<Button>                              actions;
 		std::string                                      hint;  // under the facts (e.g. how to set up the commands)
 		int                                              phase = 0;  // the heart monitor's movement (one step a redraw)
+		uint32_t                                         seed = 0;   // the member's id: each has a heart of their own
 	};
 
 	struct Menu

@@ -491,7 +491,7 @@ namespace Squad
 			m_host.Roster(m_roster);
 			Refresh();
 			m_host.SetTimer("tick", 1000, true);
-			m_host.SetTimer("anim", 200, true);  // the heart monitor and running names
+			m_host.SetTimer("anim", 100, true);  // the heart monitor and running names
 			Show();
 			return 0;
 		case kClose:
@@ -862,6 +862,7 @@ namespace Squad
 				Detail& d = s.detail;
 				d.show = true;
 				d.phase = m_anim;
+				d.seed = m->id;
 				d.name = m->name;
 				d.initials = Initials(m->name);
 				int aw = 0, ah = 0;
