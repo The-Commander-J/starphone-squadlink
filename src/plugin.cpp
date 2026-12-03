@@ -1,0 +1,385 @@
+// StarPhone Squad Link: the SFSE plugin. Gets the StarPhone Pro Max API (include/StarPhoneAPI.h), registers the app and
+// connects the phone and the game to the Squad Link core (src/core/app.h).
+//
+// The game side: followers are the actors with the game's teammate flag in the high process list; health, bleedout,
+// combat and the "locked in" value are read from each actor. Commands are console lines (from StarPhoneSquadLink.ini),
+// run through the same native function StarPhone Pro Max uses for its own "call companion" (Debug.ExecuteConsole).
+//
+// Threads: the phone calls OnEvent on the game thread. Pictures are drawn on one worker thread; the app itself only
+// runs under g_lock.
+
+#include "RE/Starfield.h"
+#include "SFSE/SFSE.h"
+
+#include "StarPhoneAPI.h"
+#include "core/app.h"
+#include "core/util.h"
+#include "win/lang.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <filesystem>
+#include <mutex>
+#include <set>
+#include <string_view>
+#include <thread>
+
+namespace
+{
+	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
+	constexpr const char* kDataDir = "Data\\SFSE\\Plugins";
+
+	// Debug.ExecuteConsole (native, as StarPhone Pro Max calls it: src/stats.cpp kExecuteConsole)
+	constexpr REL::ID kExecuteConsole{ 117306 };
+
+	const StarPhoneAPI* g_api = nullptr;
+	int32_t             g_app = -1;
+	std::mutex          g_lock;  // the app's state
+
+	bool Has(std::size_t a_offset) { return g_api && g_api->size >= a_offset + sizeof(void*); }
+#define HAS(fn) Has(offsetof(StarPhoneAPI, fn))
+
+	void RunConsole(const std::string& a_line)
+	{
+		REX::INFO("console: {}", a_line);
+		RE::BSFixedString text{ a_line.c_str() };
+		using fn_t = void (*)(void*, std::uint32_t, void*, const RE::BSFixedString*);
+		reinterpret_cast<fn_t>(kExecuteConsole.address())(nullptr, 0, nullptr, &text);
+	}
+
+	// ---- the game: followers and their state ----
+
+	RE::ActorValueInfo* LockedInfo(const std::string& a_editorId)
+	{
+		static std::string         name;
+		static RE::ActorValueInfo* info = nullptr;
+		static bool                tried = false;
+		if (!tried || name != a_editorId) {
+			tried = true;
+			name = a_editorId;
+			info = a_editorId.empty() ? nullptr : RE::TESForm::LookupByEditorID<RE::ActorValueInfo>(a_editorId.c_str());
+			REX::INFO("locked-in value '{}': {}", a_editorId, info ? "found" : "not found");
+		}
+		return info;
+	}
+
+	Squad::Live Read(RE::Actor* a_actor, RE::Actor* a_player, bool a_loaded, RE::ActorValueInfo* a_health, RE::ActorValueInfo* a_locked)
+	{
+		Squad::Live l;
+		l.id = a_actor->GetFormID();
+		if (const char* n = a_actor->GetDisplayFullName()) l.name = n;
+		l.teammate = a_actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
+		l.dead = a_actor->IsDead();
+		l.down = a_actor->boolFlags.all(RE::Actor::BOOL_FLAGS::kInBleedoutAnimation);
+		l.loaded = a_loaded;
+		l.combat = a_loaded && a_actor->IsInCombat();
+		if (a_health) {
+			const float cur = a_actor->GetActorValue(*a_health), max = a_actor->GetPermanentActorValue(*a_health);
+			if (max > 0) l.health = std::clamp(cur / max, 0.0f, 1.0f);
+		}
+		if (a_locked) l.locked = a_actor->GetActorValue(*a_locked) > 0;
+		if (a_loaded && a_player && a_actor->parentCell && a_player->parentCell) {
+			const auto  p = a_actor->GetPosition(), q = a_player->GetPosition();
+			const float dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z;
+			l.distance = std::sqrt(dx * dx + dy * dy + dz * dz);  // Starfield's units are metres
+		}
+		return l;
+	}
+
+	bool GameLive(const std::vector<uint32_t>& a_ids, const std::string& a_lockedAv, bool& a_combat, std::vector<Squad::Live>& a_out)
+	{
+		a_out.clear();
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player) return false;
+		auto* avs = RE::ActorValue::GetSingleton();
+		auto* health = avs ? avs->health : nullptr;
+		auto* locked = LockedInfo(a_lockedAv);
+		a_combat = player->IsInCombat();
+
+		std::set<uint32_t> seen;
+		if (auto* lists = RE::ProcessLists::GetSingleton()) {
+			for (const auto& h : lists->highActorHandles) {
+				const auto ptr = h.get();
+				RE::Actor* a = ptr.get();
+				if (!a || a == player || a->IsDeleted()) continue;
+				const bool teammate = a->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
+				if (!teammate && !std::binary_search(a_ids.begin(), a_ids.end(), a->GetFormID())) continue;
+				a_out.push_back(Read(a, player, true, health, locked));
+				seen.insert(a->GetFormID());
+			}
+		}
+		// members we know who are elsewhere
+		for (const auto id : a_ids) {
+			if (seen.count(id)) continue;
+			auto* a = RE::TESForm::LookupByID<RE::Actor>(id);
+			if (!a || a == player || a->IsDeleted()) continue;
+			a_out.push_back(Read(a, player, false, health, locked));
+		}
+		return true;
+	}
+
+	// one worker thread for drawing
+	class Worker
+	{
+	public:
+		void Post(Squad::Job a_job)
+		{
+			{
+				std::lock_guard lk(m_lock);
+				m_jobs.push_back(std::move(a_job));
+				if (!m_started) {
+					m_started = true;
+					std::thread([this]() { Run(); }).detach();
+				}
+			}
+			m_cv.notify_one();
+		}
+
+	private:
+		void Run()
+		{
+			while (true) {
+				Squad::Job job;
+				{
+					std::unique_lock lk(m_lock);
+					m_cv.wait(lk, [this]() { return !m_jobs.empty(); });
+					job = std::move(m_jobs.front());
+					m_jobs.pop_front();
+				}
+				try {
+					auto then = job();
+					if (then) {
+						std::lock_guard lk(g_lock);
+						then();
+					}
+				} catch (const std::exception& e) {
+					REX::ERROR("job failed: {}", e.what());
+				} catch (...) {
+					REX::ERROR("job failed");
+				}
+			}
+		}
+
+		std::mutex              m_lock;
+		std::condition_variable m_cv;
+		std::deque<Squad::Job>  m_jobs;
+		bool                    m_started = false;
+	};
+
+	class PhoneHost : public Squad::Host
+	{
+	public:
+		void SetPage(const std::string& a_json) override
+		{
+			if (g_api->SetPage(g_app, a_json.c_str()) != 0) REX::WARN("the phone refused a page (see PhoneTest.log)");
+		}
+
+		void SetImage(const std::string& a_name, const Squad::Image* a_image) override
+		{
+			if (a_image && !a_image->Empty()) g_api->SetImage(g_app, a_name.c_str(), a_image->rgba.data(), a_image->w, a_image->h);
+			else g_api->SetImage(g_app, a_name.c_str(), nullptr, 0, 0);
+		}
+
+		bool StoreGet(int a_scope, const std::string& a_key, std::string& a_value) override
+		{
+			std::string buf(8192, '\0');
+			int32_t     n = g_api->StoreGet(g_app, a_scope, a_key.c_str(), buf.data(), uint32_t(buf.size()));
+			if (n < 0) return false;
+			if (std::size_t(n) >= buf.size()) {
+				buf.assign(std::size_t(n) + 1, '\0');
+				n = g_api->StoreGet(g_app, a_scope, a_key.c_str(), buf.data(), uint32_t(buf.size()));
+				if (n < 0) return false;
+			}
+			a_value.assign(buf.c_str());
+			return true;
+		}
+
+		bool StoreSet(int a_scope, const std::string& a_key, const std::string* a_value) override
+		{
+			return g_api->StoreSet(g_app, a_scope, a_key.c_str(), a_value ? a_value->c_str() : nullptr) == 0;
+		}
+
+		void Fetch(const std::string& a_key, const std::string& a_tag) override
+		{
+			if (HAS(Fetch)) g_api->Fetch(g_app, a_key.c_str(), a_tag.c_str());
+		}
+
+		bool Live(const std::vector<uint32_t>& a_ids, const std::string& a_lockedAv, bool& a_combat, std::vector<Squad::Live>& a_out) override
+		{
+			return GameLive(a_ids, a_lockedAv, a_combat, a_out);
+		}
+
+		void Console(const std::string& a_line) override { RunConsole(a_line); }
+
+		void SetTimer(const std::string& a_tag, uint32_t a_ms, bool a_repeat) override { g_api->SetTimer(g_app, a_tag.c_str(), a_ms, a_repeat ? 1 : 0); }
+
+		void SetWidget(const std::string& a_text) override
+		{
+			if (HAS(SetWidget)) g_api->SetWidget(g_app, a_text.c_str());
+		}
+
+		void Notify(const std::string& a_title, const std::string& a_text) override { g_api->Notify(g_app, a_title.c_str(), a_text.c_str()); }
+
+		void Dialog(const std::string& a_tag, const std::string& a_title, const std::string& a_text, const std::string& a_b0, const std::string& a_b1) override
+		{
+			g_api->OpenDialog(g_app, a_tag.c_str(), a_title.c_str(), a_text.c_str(), a_b0.empty() ? nullptr : a_b0.c_str(),
+				a_b1.empty() ? nullptr : a_b1.c_str());
+		}
+
+		void Sound(const std::string& a_name) override { g_api->Sound(g_app, a_name.c_str()); }
+
+		bool PreferGerman() override
+		{
+			if (HAS(LanguageCode)) {
+				const char* code = g_api->LanguageCode();
+				if (code && std::string_view(code) == "de") return true;
+			}
+			return WinLang::GermanWindows();
+		}
+
+		void Post(Squad::Job a_job) override { m_worker.Post(std::move(a_job)); }
+
+		void Log(const std::string& a_text) override { REX::INFO("{}", a_text); }
+
+		std::string DataDir() override { return kDataDir; }
+
+		// The canvas page fills the phone's screen under the status bar. Its size follows PhoneTest.ini the way the
+		// phone works it out (Ui::Render / StatusBar of StarPhone Pro Max): the 756 x 1332 texture, screen_rotate,
+		// screen_aspect (visible height / width) and screen_inset_*. As in StarPhone Notes.
+		void CanvasSize(int& a_w, int& a_h) override
+		{
+			const auto now = std::chrono::steady_clock::now();
+			if (m_sizeW > 0 && now < m_sizeUntil) {
+				a_w = m_sizeW, a_h = m_sizeH;
+				return;
+			}
+			int   rotate = 0;
+			float aspect = 1.0f, inset[4] = { 0, 0, 0, 0 };  // left, top, right, bottom
+			if (const auto ini = Squad::ReadFile(std::filesystem::path(kPhoneIni), 1u << 20)) {
+				static constexpr const char* kInsets[4] = { "screen_inset_left=", "screen_inset_top=", "screen_inset_right=", "screen_inset_bottom=" };
+				for (auto line : Squad::Split(*ini, '\n')) {
+					line = Squad::Trim(line);
+					if (line.rfind("screen_rotate=", 0) == 0) rotate = std::atoi(line.c_str() + 14);
+					else if (line.rfind("screen_aspect=", 0) == 0) aspect = float(std::atof(line.c_str() + 14));
+					for (int k = 0; k < 4; ++k) {
+						const std::size_t n = std::strlen(kInsets[k]);
+						if (line.rfind(kInsets[k], 0) == 0) inset[k] = std::clamp(float(std::atof(line.c_str() + n)), 0.0f, 0.45f);
+					}
+				}
+			}
+			aspect = std::clamp(aspect, 0.2f, 5.0f);
+			rotate = ((rotate % 360) + 360) % 360 / 90 * 90;
+			const bool sideways = rotate == 90 || rotate == 270;
+			const int  cw = sideways ? 1332 : 756;
+			const int  ch = std::max(16, int(std::lround(float(cw) * aspect)));
+			const int  ix = std::clamp(int(float(cw) * inset[0]), 0, cw - 16), iy = std::clamp(int(float(ch) * inset[1]), 0, ch - 16);
+			const int  iw = std::max(16, cw - ix - int(float(cw) * inset[2])), ih = std::max(16, ch - iy - int(float(ch) * inset[3]));
+			// the status bar: y = H * 0.018, text f = max(14, H * 0.04), its rule at y + f * 1.45, content from rule + 1
+			const float H = float(ih);
+			const int   statusBottom = int(H * 0.018f) + int(std::max(14.0f, H * 0.04f) * 1.45f) + 1;
+			a_w = iw;
+			a_h = std::max(16, ih - statusBottom);
+			if (a_w != m_sizeW || a_h != m_sizeH) REX::INFO("canvas {} x {} (rotate {}, aspect {:.3f})", a_w, a_h, rotate, aspect);
+			m_sizeW = a_w, m_sizeH = a_h;
+			m_sizeUntil = now + std::chrono::seconds(2);
+		}
+
+	private:
+		Worker                                m_worker;
+		int                                   m_sizeW = 0, m_sizeH = 0;
+		std::chrono::steady_clock::time_point m_sizeUntil{};
+	};
+
+	PhoneHost*  g_host = nullptr;
+	Squad::App* g_squad = nullptr;
+
+	int32_t OnEvent(void*, const StarPhoneEvent* a_ev)
+	{
+		if (!a_ev || !g_squad) return 0;
+		Squad::Event ev;
+		ev.type = int(a_ev->type);
+		ev.target = a_ev->target ? a_ev->target : "";
+		ev.key = a_ev->key;
+		ev.value = a_ev->value;
+		if (a_ev->size >= offsetof(StarPhoneEvent, text) + sizeof(const char*) && a_ev->text) ev.text = a_ev->text;
+		std::lock_guard lk(g_lock);
+		return g_squad->OnEvent(ev);
+	}
+
+	// a load may bring another character
+	class SaveLoadSink : public RE::BSTEventSink<RE::SaveLoadEvent>
+	{
+	public:
+		RE::BSEventNotifyControl ProcessEvent(const RE::SaveLoadEvent& a_event, RE::BSTEventSource<RE::SaveLoadEvent>*) override
+		{
+			using Op = RE::SaveLoadEvent::OpType;
+			using St = RE::SaveLoadEvent::Status;
+			const auto op = a_event.opType;
+			const bool load = op == Op::kLoadMostRecent || op == Op::kQuickload || op == Op::kLoad || op == Op::kLoadNamedFile;
+			if (load && a_event.status == St::kBegin) {
+				std::lock_guard lk(g_lock);
+				if (g_squad) g_squad->OnGameLoad();
+			}
+			return RE::BSEventNotifyControl::kContinue;
+		}
+	};
+	SaveLoadSink g_saveLoadSink;
+
+	void OnMessage(SFSE::MessagingInterface::Message* a_msg)
+	{
+		if (!a_msg) return;
+		if (a_msg->type == SFSE::MessagingInterface::kPostDataLoad) {
+			if (auto* src = RE::SaveLoadEvent::GetEventSource()) {
+				src->RegisterSink(&g_saveLoadSink);
+				REX::INFO("saveload: listening");
+			}
+			return;
+		}
+		if (a_msg->type != SFSE::MessagingInterface::kPostLoad) return;
+		const auto phone = REX::W32::GetModuleHandleW(L"PhoneTest.dll");
+		const auto get = phone ? reinterpret_cast<StarPhone_GetAPI_t>(REX::W32::GetProcAddress(phone, "StarPhone_GetAPI")) : nullptr;
+		g_api = get ? get(STARPHONE_API_VERSION) : nullptr;
+		if (!g_api || !HAS(Fetch)) {
+			REX::WARN("StarPhone Pro Max not found (or too old): no Squad Link app");
+			g_api = nullptr;
+			return;
+		}
+
+		StarPhoneAppDesc d{};
+		d.size = sizeof(d);
+		d.id = Squad::kAppId;
+		d.name_zh = "Squad Link";
+		d.name_en = "Squad Link";
+		d.icon = 0xE716;  // Contact / people (Segoe Fluent Icons)
+		d.drain = 0.06f;
+		d.dir = nullptr;
+		d.on_event = OnEvent;
+		d.flags = STARPHONE_APP_HAS_SETTINGS;
+		g_app = g_api->RegisterApp(&d);
+		if (g_app < 0) {
+			REX::ERROR("the phone did not add the app (too many apps?)");
+			return;
+		}
+		REX::INFO("registered with the phone as app {} (Squad Link {})", g_app, Squad::kVersion);
+
+		g_host = new PhoneHost();  // lives as long as the game
+		std::lock_guard lk(g_lock);
+		g_squad = new Squad::App(*g_host);
+		g_squad->Start();
+	}
+}
+
+SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse)
+{
+	SFSE::Init(a_sfse);
+	if (const auto* msg = SFSE::GetMessagingInterface(); !msg || !msg->RegisterListener(OnMessage)) {
+		REX::ERROR("could not register for SFSE messages");
+	}
+	return true;
+}

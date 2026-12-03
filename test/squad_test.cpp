@@ -1,0 +1,339 @@
+// Tests for the Squad Link core: the settings file, conditions and the app driven through a fake phone and game.
+//
+//   SquadTest <scratch folder> [font file]
+//
+// Pictures of every view are written to the scratch folder (squad_*.png). Exit code 0 = all passed.
+
+#include "core/app.h"
+#include "core/util.h"
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#if __has_include(<stb_image_write.h>)
+#	include <stb_image_write.h>
+#else
+#	include <stb/stb_image_write.h>
+#endif
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <string>
+
+using namespace Squad;
+
+namespace
+{
+	int g_failed = 0, g_checks = 0;
+
+#define CHECK(cond)                                                       \
+	do {                                                                  \
+		++g_checks;                                                       \
+		if (!(cond)) {                                                    \
+			++g_failed;                                                   \
+			std::printf("FAILED %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+		}                                                                 \
+	} while (0)
+
+	std::filesystem::path g_scratch;
+
+	struct FakeHost : Host
+	{
+		std::string                        page, widget, dialogTag, dialogText, lastSound, lastFetch, notified;
+		std::map<std::string, std::string> store[2];
+		bool                               character = true, german = true;
+		std::map<uint32_t, Squad::Live>    world;  // every actor the game knows
+		bool                               combat = false;
+		std::vector<std::string>           console;
+		std::map<std::string, uint32_t>    timers;
+		int                                w = 1332, h = 737;
+		Image                              screen;
+		std::string                        dir;
+
+		void SetPage(const std::string& a_json) override { page = a_json; }
+		void SetImage(const std::string& a_name, const Image* a_image) override
+		{
+			if (a_name == "screen" && a_image) screen = *a_image;
+		}
+		bool StoreGet(int s, const std::string& k, std::string& v) override
+		{
+			if (s == kCharacter && !character) return false;
+			const auto it = store[s].find(k);
+			if (it == store[s].end()) return false;
+			v = it->second;
+			return true;
+		}
+		bool StoreSet(int s, const std::string& k, const std::string* v) override
+		{
+			if (s == kCharacter && !character) return false;
+			if (v) store[s][k] = *v;
+			else store[s].erase(k);
+			return true;
+		}
+		void Fetch(const std::string& k, const std::string&) override { lastFetch = k; }
+		bool Live(const std::vector<uint32_t>& ids, const std::string&, bool& a_combat, std::vector<Squad::Live>& out) override
+		{
+			if (!character) return false;
+			a_combat = combat;
+			out.clear();
+			for (const auto& [id, l] : world)
+				if (l.teammate || std::find(ids.begin(), ids.end(), id) != ids.end()) out.push_back(l);
+			return true;
+		}
+		void Console(const std::string& l) override { console.push_back(l); }
+		void SetTimer(const std::string& t, uint32_t ms, bool) override { timers[t] = ms; }
+		void SetWidget(const std::string& t) override { widget = t; }
+		void Notify(const std::string&, const std::string& t) override { notified = t; }
+		void Dialog(const std::string& tag, const std::string&, const std::string& text, const std::string&, const std::string&) override
+		{
+			dialogTag = tag;
+			dialogText = text;
+		}
+		void Sound(const std::string& s) override { lastSound = s; }
+		bool PreferGerman() override { return german; }
+		void Post(Job j) override
+		{
+			if (auto then = j()) then();
+		}
+		void Log(const std::string& t) override { std::printf("  log: %s\n", t.c_str()); }
+		void CanvasSize(int& a_w, int& a_h) override { a_w = w, a_h = h; }
+		std::string DataDir() override { return dir; }
+
+		void Add(uint32_t id, const char* name, bool teammate, float health, bool combatNow = false, float dist = -1, bool down = false, bool locked = false)
+		{
+			Squad::Live l;
+			l.id = id;
+			l.name = name;
+			l.teammate = teammate;
+			l.loaded = dist >= 0;
+			l.health = health;
+			l.combat = combatNow;
+			l.distance = dist;
+			l.down = down;
+			l.locked = locked;
+			world[id] = l;
+		}
+	};
+
+	int  Key(App& a, int k) { return a.OnEvent({ kKeyEvent, "", k, 0, "" }); }
+	void Tick(App& a) { a.OnEvent({ kTimer, "tick", 0, 0, "" }); }
+	void Open(App& a, const std::string& target = "") { a.OnEvent({ kOpen, target, 0, 0, "" }); }
+	void Crew(App& a, const std::string& json) { a.OnEvent({ kFetch, "crew", 0, 1, json }); }
+	void Dialog(App& a, const std::string& tag, int v) { a.OnEvent({ kDialog, tag, 0, v, "" }); }
+
+	void Save(const FakeHost& h, const char* a_name)
+	{
+		const auto path = Utf8(g_scratch / a_name);
+		stbi_write_png(path.c_str(), h.screen.w, h.screen.h, 4, h.screen.rgba.data(), h.screen.w * 4);
+	}
+
+	const Member* Find(const App& a, const char* name)
+	{
+		for (const auto& m : a.Members())
+			if (m.name == name) return &m;
+		return nullptr;
+	}
+
+	void TestConfig()
+	{
+		CHECK(ConditionOf(0.9f, false, false) == Condition::kNominal);
+		CHECK(ConditionOf(0.6f, false, false) == Condition::kCaution);
+		CHECK(ConditionOf(0.3f, false, false) == Condition::kCaution);
+		CHECK(ConditionOf(0.29f, false, false) == Condition::kCritical);
+		CHECK(ConditionOf(0.5f, true, false) == Condition::kDown);
+		CHECK(ConditionOf(0.0f, false, false) == Condition::kDown);
+		CHECK(ConditionOf(-1, false, false) == Condition::kUnknown);
+
+		Config c = Config::Defaults();
+		CHECK(c.IsConstellation("sarah morgan") && c.IsConstellation("Andreja") && !c.IsConstellation("Vasco"));
+		CHECK(c.Lines(Cmd::kRally, 0x5986) == std::vector<std::string>{ "00005986.moveto player" });
+		CHECK(c.Lines(Cmd::kHold, 0x5986).empty() && !c.Has(Cmd::kHold) && !c.HasSquad(Cmd::kHold));
+		CHECK(c.SquadLines(Cmd::kRally, { 1, 2 }) == (std::vector<std::string>{ "00000001.moveto player", "00000002.moveto player" }));
+
+		c.Parse("[constellation]\nnames = Sarah Morgan; Vasco\n[commands]\nhold = cqf TGAH \"TGAH:Main.Wait\" {id} | {id}.evp\nhold_all = cqf TGAH \"TGAH:Main.WaitAll\"\n");
+		CHECK(c.IsConstellation("VASCO") && !c.IsConstellation("Andreja"));
+		CHECK(c.Lines(Cmd::kHold, 0xAB) == (std::vector<std::string>{ "cqf TGAH \"TGAH:Main.Wait\" 000000AB", "000000AB.evp" }));
+		CHECK(c.SquadLines(Cmd::kHold, { 1, 2 }) == std::vector<std::string>{ "cqf TGAH \"TGAH:Main.WaitAll\"" });
+
+		const auto crew = ParseCrew(R"([{"id":"0000ABCD","name":"Vasco","where":"Frontier","dead":false,"distance":14.5},{"id":"x","name":""}])");
+		CHECK(crew.size() == 1 && crew[0].id == 0xABCD && crew[0].where == "Frontier" && crew[0].distance > 14);
+		CHECK(ParseCrew("kaputt").empty());
+	}
+
+	void WriteAvatar(const std::string& a_dir)
+	{
+		// a 64 x 80 test picture: a face-like gradient, transparent corners
+		const int            w = 64, h = 80;
+		std::vector<uint8_t> px(std::size_t(w * h * 4));
+		for (int y = 0; y < h; ++y)
+			for (int x = 0; x < w; ++x) {
+				uint8_t* p = &px[std::size_t((y * w + x) * 4)];
+				const float dx = float(x - w / 2) / float(w / 2), dy = float(y - h / 2) / float(h / 2);
+				const bool  in = dx * dx + dy * dy * 0.8f < 0.8f;
+				p[0] = uint8_t(120 + y), p[1] = uint8_t(80 + x), p[2] = 60, p[3] = in ? 255 : 0;
+			}
+		const auto folder = std::filesystem::path(a_dir) / "StarPhoneSquadLink" / "avatars";
+		std::filesystem::create_directories(folder);
+		stbi_write_png(Utf8(folder / "sarah.png").c_str(), w, h, 4, px.data(), w * 4);
+	}
+
+	void TestApp()
+	{
+		FakeHost host;
+		host.dir = Utf8(g_scratch / "data");
+		std::filesystem::remove_all(host.dir);
+		std::filesystem::create_directories(host.dir);
+		WriteAvatar(host.dir);
+		App app(host);
+		app.Start();
+		CHECK(std::filesystem::exists(std::filesystem::path(host.dir) / kIniName));
+		CHECK(host.timers["watch"] == 3000);
+
+		// no character: a message
+		host.character = false;
+		Open(app);
+		CHECK(app.CurrentView() == App::View::kNoCharacter);
+		Save(host, "squad_0_no_character.png");
+		app.OnEvent({ kClose, "", 0, 0, "" });
+		host.character = true;
+
+		// the squad: three companions following, one met before (Barrett), crew from the phone
+		host.Add(0x5986, "Sarah Morgan", true, 0.9f, false, 6);
+		host.Add(0x5987, "Sam Coe", true, 0.45f, false, 11);
+		host.Add(0x59A9, "Andreja", true, 0.95f, false, 40);
+		host.Add(0x6001, "Barrett", false, 1.0f);
+		host.Add(0x6002, "Matteo Khatri", false, 1.0f, false, -1, false, true);
+		host.Add(0x7001, "Vasco", true, 0.2f, false, 14);
+		host.Add(0x7002, "Marika Boros", true, 0.0f, false, 22, true);
+		host.Add(0x7003, "Never Met", false, 1.0f);  // not in the crew, never a teammate: not shown
+		host.store[kCharacter]["squad"] = R"({"known":{"00006001":"Barrett","00006002":"Matteo Khatri"}})";
+		Open(app);
+		CHECK(host.page.find("mem:screen") != std::string::npos);
+		CHECK(host.lastFetch == "crew" && host.timers["tick"] == 1000);
+		Crew(app, R"([{"id":"00007001","name":"Vasco","where":"Frontier","dead":false},{"id":"00007004","name":"Heller","where":"Outpost Jemison II","dead":false}])");
+		CHECK(Find(app, "Sarah Morgan") && Find(app, "Sarah Morgan")->active && Find(app, "Sarah Morgan")->group == Group::kConstellation);
+		CHECK(Find(app, "Sam Coe")->cond == Condition::kCaution);
+		CHECK(Find(app, "Barrett") && !Find(app, "Barrett")->active);
+		CHECK(Find(app, "Matteo Khatri") && Find(app, "Matteo Khatri")->locked);
+		CHECK(Find(app, "Heller") && !Find(app, "Heller")->active && Find(app, "Heller")->group == Group::kCrew);
+		CHECK(!Find(app, "Never Met"));
+		CHECK(Find(app, "Marika Boros")->cond == Condition::kDown);
+		CHECK(host.notified.find("Marika") != std::string::npos);
+		CHECK(host.widget == "Marika Boros kampfunfähig");
+		CHECK(app.Tab() == 0 && app.SelectedId() == 0x59A9);  // active Constellation by name: Andreja first
+		Save(host, "squad_1_overview_de.png");
+		Key(app, kDown);
+		Key(app, kDown);  // Sarah Morgan: avatars\sarah.png
+		CHECK(app.SelectedId() == 0x5986);
+		Save(host, "squad_1b_avatar_de.png");
+		Key(app, kUp);
+		Key(app, kUp);
+
+		// rally from the member menu works without TGAH: a moveto
+		Key(app, kDown);  // Sam Coe
+		CHECK(app.SelectedId() == 0x5987);
+		Key(app, kEnter);
+		CHECK(app.MenuOpen());
+		Save(host, "squad_2_menu_de.png");
+		Key(app, kEnter);  // "Position halten" is not set up: a dialog says where to put it
+		CHECK(host.dialogTag == "info" && host.dialogText.find("hold") != std::string::npos && host.console.empty());
+		Key(app, kDown);  // "Zu mir holen"
+		Key(app, kEnter);
+		CHECK(host.console.size() == 1 && host.console.back() == "00005987.moveto player");
+		CHECK(!app.MenuOpen());
+
+		// the available section: scroll down to Barrett
+		for (int i = 0; i < 5; ++i) Key(app, kDown);
+		CHECK(app.SelectedId() == 0x6001 || app.SelectedId() == 0x6002);
+		Save(host, "squad_5_available_de.png");
+
+		// the squad buttons: up from the first row
+		for (int i = 0; i < 10; ++i) Key(app, kUp);
+		CHECK(app.FocusButton() == 0);
+		Key(app, kRight);
+		Key(app, kRight);  // Sammeln
+		host.console.clear();
+		Key(app, kEnter);
+		CHECK(host.console.size() == 5);  // everyone in the squad
+		Key(app, kRight);
+		Key(app, kRight);  // Alle entlassen: not set up
+		Key(app, kEnter);
+		CHECK(host.dialogTag == "info");
+		Key(app, kDown);
+		CHECK(app.FocusButton() == -1);
+
+		// the commands of The Gang's All Here from the ini
+		{
+			const std::string ini = Config::DefaultText() + "\n[commands]\nhold = cqf TGAH \"Wait\" {id}\nfollow = cqf TGAH \"Follow\" {id}\ndismiss = cqf TGAH \"Dismiss\" {id}\n";
+			WriteFile(std::filesystem::path(host.dir) / kIniName, ini);
+			App app2(host);
+			app2.Start();
+			Open(app2);
+			CHECK(app2.CurrentConfig().Has(Cmd::kHold));
+			host.console.clear();
+			Key(app2, kEnter);  // menu of Andreja
+			Key(app2, kEnter);  // Position halten
+			CHECK(host.console.size() == 1 && host.console[0] == "cqf TGAH \"Wait\" 000059A9");
+			CHECK(app2.Holding().count(0x59A9) == 1);
+			Key(app2, kEnter);
+			Key(app2, kEnter);  // now "Folgen"
+			CHECK(host.console.back() == "cqf TGAH \"Follow\" 000059A9" && app2.Holding().empty());
+			// dismiss asks first
+			Key(app2, kEnter);
+			Key(app2, kUp);  // wraps to the last item: Entlassen
+			Key(app2, kEnter);
+			CHECK(host.dialogTag == "dismiss");
+			Dialog(app2, "dismiss", 0);
+			CHECK(host.console.back() == "cqf TGAH \"Dismiss\" 000059A9");
+			// the squad: hold position for everyone (no _all entry: each one)
+			host.console.clear();
+			for (int i = 0; i < 10; ++i) Key(app2, kUp);
+			Key(app2, kRight);
+			Key(app2, kEnter);
+			CHECK(host.console.size() == 5);
+			Save(host, "squad_6_holding_de.png");
+		}
+
+		// combat, the crew tab, in English
+		host.german = false;
+		host.combat = true;
+		host.world[0x7001].combat = true;
+		host.world[0x7002].combat = true;
+		Key(app, kRight);  // to the crew tab
+		CHECK(app.Tab() == 1);
+		Tick(app);
+		Save(host, "squad_3_combat_crew_en.png");
+
+		// settings (from the phone's app settings)
+		app.OnEvent({ kClose, "", 0, 0, "" });
+		host.german = true;
+		Open(app, "settings");
+		CHECK(app.CurrentView() == App::View::kSettings);
+		Key(app, kDown);
+		Key(app, kRight);  // home screen line off
+		CHECK(host.widget.empty());
+		Save(host, "squad_4_settings_de.png");
+		CHECK(Key(app, kBack) == 0);  // back to the phone's settings
+
+		// upright screen
+		app.OnEvent({ kClose, "", 0, 0, "" });
+		host.w = 756, host.h = 1240;
+		Open(app);
+		Save(host, "squad_7_upright_de.png");
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2) {
+		std::printf("SquadTest <scratch folder> [font file]\n");
+		return 2;
+	}
+	g_scratch = std::filesystem::path(argv[1]);
+	std::filesystem::create_directories(g_scratch);
+	if (argc > 2) SetFontSearch({ argv[2] });
+	TestConfig();
+	TestApp();
+	std::printf("%d of %d checks failed\n", g_failed, g_checks);
+	return g_failed ? 1 : 0;
+}

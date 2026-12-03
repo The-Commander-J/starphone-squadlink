@@ -1,0 +1,445 @@
+#include "core/draw.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Squad
+{
+	namespace
+	{
+		const Rgb kGreen{ 52, 150, 88 }, kGreenInk{ 79, 194, 122 }, kYellow{ 243, 198, 62 }, kYellowLine{ 184, 150, 47 }, kRed{ 214, 66, 44 },
+			kRedInk{ 255, 106, 85 }, kGrey{ 74, 82, 94 }, kAvail{ 61, 95, 128 }, kAvailInk{ 143, 180, 217 }, kBlue{ 48, 128, 194 };
+		const Rgb kSelBg{ 38, 46, 58 }, kButton{ 24, 30, 38 }, kButtonLine{ 51, 59, 71 }, kWarn{ 235, 120, 110 }, kPanelBg{ 23, 28, 36 };
+
+		// the frame every page shares: header with the four-colour stripe, key help at the bottom where the phone
+		// draws its own (8 % of its screen high, 1.5 % above the bottom; the phone's screen is ours plus its status bar)
+		struct Geo
+		{
+			int   W = 0, H = 0;
+			bool  wide = false;
+			float s = 1;  // scale: 1 on a 737 pixel high landscape screen
+			int   pad = 0;
+			float hf = 0;  // header text size
+			int   headerBottom = 0;
+			int   promptTop = 0, promptH = 0;
+			float pf = 0;
+		};
+
+		Geo G(int W, int H)
+		{
+			Geo g;
+			g.W = W, g.H = H;
+			g.wide = W > H;
+			const float m = float(std::min(W, H));
+			g.s = m / 737.0f;
+			g.pad = int(m * 0.05f);
+			g.hf = m * 0.075f;
+			const int hy = int(float(H) * 0.018f);
+			g.headerBottom = hy + int(g.hf * 1.22f) + std::max(3, H / 260) + int(18 * g.s);
+			const float full = float(H) / 0.9235f;
+			g.promptH = int(full * 0.08f);
+			g.promptTop = H - g.promptH - int(full * 0.015f);
+			g.pf = std::max(12.0f, full * 0.034f);
+			return g;
+		}
+
+		void Header(Canvas& c, const Geo& g, const std::string& a_title, const std::string& a_right)
+		{
+			const int   hy = int(float(g.H) * 0.018f);
+			const float cf = g.hf * 0.45f;
+			const int   rw = a_right.empty() ? 0 : c.TextWidth(a_right, cf);
+			c.Text(g.pad, hy, c.Fit(a_title, g.hf, g.W - 2 * g.pad - rw - (rw ? int(30 * g.s) : 0)), g.hf, kInk);
+			if (!a_right.empty()) c.Text(g.W - g.pad - rw, hy + int(g.hf * 0.45f), a_right, cf, kDim);
+			const int sy = hy + int(g.hf * 1.22f), sw = std::max(8, std::min(g.W, g.H) / 22);
+			for (int i = 0; i < 4; ++i) c.Fill(g.pad + i * sw, sy, sw, std::max(3, g.H / 260), kStripe[i]);
+		}
+
+		void DrawPrompts(Canvas& c, const Geo& g, const Prompts& v, const std::string& a_left = "")
+		{
+			float pf = g.pf;
+			auto  width = [&](float f) {
+                int w = 0;
+                for (const auto& [key, label] : v)
+                    w += c.TextWidth(label, f) + c.TextWidth(key, f * 0.85f) + int(f * 0.8f) + int(f * 0.4f) + int(f * 1.1f);
+                if (!a_left.empty()) w += c.TextWidth(a_left, f * 0.8f) + int(f);
+                return w;
+			};
+			while (pf > 8.0f && width(pf) > g.W - 2 * g.pad) pf *= 0.94f;
+			c.Fill(g.pad, g.promptTop, g.W - 2 * g.pad, 1, kLine);
+			const int boxH = int(pf * 1.45f), by = g.promptTop + (g.promptH - boxH) / 2;
+			int       x = g.W - g.pad;
+			for (auto it = v.rbegin(); it != v.rend(); ++it) {
+				x -= c.TextWidth(it->second, pf);
+				c.Text(x, by + int(pf * 0.2f), it->second, pf, kInk);
+				const int kw = c.TextWidth(it->first, pf * 0.85f) + int(pf * 0.8f);
+				x -= kw + int(pf * 0.4f);
+				c.Frame(x, by, kw, boxH, 2, kInk);
+				c.Text(x + int(pf * 0.4f), by + int(pf * 0.28f), it->first, pf * 0.85f, kInk);
+				x -= int(pf * 1.1f);
+			}
+			if (!a_left.empty()) c.Text(g.pad, by + int(pf * 0.3f), c.Fit(a_left, pf * 0.8f, std::max(0, x - g.pad - int(pf))), pf * 0.8f, kDim);
+		}
+
+		void Sel(Canvas& c, const Geo& g, int x, int y, int w, int h)
+		{
+			c.Fill(x, y, w, h, kSelBg);
+			c.Frame(x, y, w, h, std::max(3, int(4 * g.s)), kInk);
+		}
+
+
+		void Begin(Canvas& c) { c.VGradient(0, 0, c.W(), c.H(), kBgTop, kBgBottom); }
+
+		// wrapped lines of a text; returns the y after them (a_maxLines < 0: no limit)
+		int Para(Canvas& c, int x, int y, int w, const std::string& t, float f, Rgb col, int a_maxLines = 40)
+		{
+			// paragraphs ('\n') each wrapped on their own
+			int left = a_maxLines;
+			for (std::size_t ps = 0; ps <= t.size() && left > 0;) {
+				std::size_t pe = t.find('\n', ps);
+				if (pe == std::string::npos) pe = t.size();
+				const auto lines = c.Wrap(t.substr(ps, pe - ps), f, w, left);
+				for (auto& l : lines) {
+					c.Text(x, y, l, f, col);
+					y += int(f * 1.42f);
+				}
+				left -= std::max(1, int(lines.size()));
+				if (lines.empty()) y += int(f * 1.42f);
+				ps = pe + 1;
+			}
+			return y + int(f * 0.5f);
+		}
+
+		Rgb CondColor(Condition a_c)
+		{
+			switch (a_c) {
+			case Condition::kNominal: return kGreen;
+			case Condition::kCaution: return kYellow;
+			case Condition::kCritical:
+			case Condition::kDown: return kRed;
+			default: return kGrey;
+			}
+		}
+
+		Rgb CondInk(Condition a_c)
+		{
+			switch (a_c) {
+			case Condition::kNominal: return kGreenInk;
+			case Condition::kCaution: return kYellow;
+			case Condition::kCritical:
+			case Condition::kDown: return kRedInk;
+			default: return kDim;
+			}
+		}
+
+		int ChipWidth(Canvas& c, const std::string& a_text, float f) { return std::max(c.TextWidth(a_text, f) + int(f * 1.2f), int(f * 6.6f)); }
+
+		// a status chip: frame and text in the colour, DOWN filled red; returns its width
+		int Chip(Canvas& c, int a_right, int y, const std::string& a_text, Condition a_cond, bool a_active, bool a_locked, float f)
+		{
+			Rgb       line = CondColor(a_cond), ink = CondInk(a_cond);
+			if (a_cond == Condition::kCaution) line = kYellowLine;
+			if (!a_active) line = a_locked ? kGrey : kAvail, ink = a_locked ? kDim : kAvailInk;
+			const int w = ChipWidth(c, a_text, f), h = int(f * 1.75f);
+			const int x = a_right - w;
+			if (a_active && a_cond == Condition::kDown) {
+				c.Fill(x, y, w, h, kRed);
+				ink = kInk;
+			} else {
+				c.Frame(x, y, w, h, 2, line);
+			}
+			c.TextCentered(x + w / 2, y + int(f * 0.32f), a_text, f, ink);
+			return w;
+		}
+
+		// crossed swords as two strokes (no icon font needed)
+		void Swords(Canvas& c, int cx, int cy, int r, Rgb col)
+		{
+			const int t = std::max(2, r / 5);
+			for (int i = -r; i <= r; ++i) {
+				c.Fill(cx + i - t / 2, cy + i - t / 2, t, t, col);
+				c.Fill(cx + i - t / 2, cy - i - t / 2, t, t, col);
+			}
+		}
+
+		void DrawButton(Canvas& c, const Geo& g, int x, int y, int w, int h, const Button& b, bool a_sel, float f)
+		{
+			if (a_sel) Sel(c, g, x, y, w, h);
+			else {
+				c.Fill(x, y, w, h, kButton);
+				c.Frame(x, y, w, h, 1, kButtonLine);
+			}
+			const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : kInk;
+			c.TextCentered(x + w / 2, y + (h - int(f * 1.2f)) / 2, c.Fit(b.label, f, w - int(f)), f, ink);
+		}
+
+		int ButtonWidth(Canvas& c, const Button& b, float f) { return c.TextWidth(b.label, f) + int(f * 2.1f); }
+	}
+
+	void AvatarSize(int a_w, int a_h, int& a_aw, int& a_ah)
+	{
+		const float s = float(std::min(a_w, a_h)) / 737.0f;
+		a_aw = int(176 * s);
+		a_ah = int(220 * s);
+	}
+
+	Image DrawSquad(const SquadScene& v, int W, int H)
+	{
+		Canvas      c(W, H);
+		const Geo   g = G(W, H);
+		const float s = g.s;
+		Begin(c);
+		Header(c, g, v.header, v.right);
+		if (v.combat && !v.combatLabel.empty()) {
+			// a red "IN COMBAT" pill left of the count
+			const float cf = g.hf * 0.45f, pf = 16.0f * s;
+			const int   rw = c.TextWidth(v.right, cf);
+			const int   pw = c.TextWidth(v.combatLabel, pf) + int(46 * s), ph = int(30 * s);
+			const int   px = W - g.pad - rw - int(16 * s) - pw, py = int(float(H) * 0.018f) + int(g.hf * 0.45f) - int(3 * s);
+			c.Fill(px, py, pw, ph, kRed);
+			Swords(c, px + int(16 * s), py + ph / 2, int(6 * s), kInk);
+			c.Text(px + int(32 * s), py + int(6 * s), v.combatLabel, pf, kInk);
+		}
+
+		// the squad's commands
+		int         y = g.headerBottom;
+		const float bf = 17.0f * s;
+		const int   bh = int(38 * s);
+		{
+			int x = g.pad;
+			if (!v.squadLabel.empty() && g.wide) {
+				const auto lines = c.Wrap(v.squadLabel, 13.0f * s, int(100 * s), 2);
+				int        ly = y + bh / 2 - int(lines.size()) * int(8 * s);
+				for (const auto& l : lines) c.Text(x, ly, l, 13.0f * s, kDim), ly += int(16 * s);
+				x += int(110 * s);
+			}
+			for (int i = 0; i < int(v.buttons.size()); ++i) {
+				int bw = ButtonWidth(c, v.buttons[std::size_t(i)], bf);
+				if (x + bw > W - g.pad) bw = std::max(int(40 * s), W - g.pad - x);
+				if (bw <= int(40 * s)) break;
+				DrawButton(c, g, x, y, bw, bh, v.buttons[std::size_t(i)], i == v.button, bf);
+				x += bw + int(10 * s);
+			}
+		}
+		y += bh + int(18 * s);
+
+		// tabs
+		const int listW = g.wide ? int(float(W) * 0.36f) : W - 2 * g.pad;
+		{
+			const int n = std::max(1, int(v.tabs.size())), tw = listW / n;
+			for (int i = 0; i < int(v.tabs.size()); ++i) {
+				const int x = g.pad + i * tw;
+				c.TextCentered(x + tw / 2, y, c.Fit(v.tabs[std::size_t(i)], 19.0f * s, tw - 8), 19.0f * s, i == v.tab ? kInk : kDim);
+				c.Fill(x, y + int(32 * s), tw, i == v.tab ? std::max(3, int(3 * s)) : 1, i == v.tab ? kInk : kLine);
+			}
+		}
+		y += int(44 * s);
+
+		// the list
+		const int areaTop = y, areaBottom = g.promptTop - int(12 * s);
+		const int rowH = int(60 * s), headH = int(30 * s), gap = int(6 * s);
+		std::vector<int> ry(v.rows.size());
+		int              total = 0;
+		for (std::size_t i = 0; i < v.rows.size(); ++i) {
+			ry[i] = total;
+			total += v.rows[i].heading ? headH : rowH + gap;
+		}
+		int off = 0;
+		if (v.sel >= 0 && v.sel < int(v.rows.size())) {
+			const int selEnd = ry[std::size_t(v.sel)] + rowH + gap;
+			off = std::max(0, selEnd - (areaBottom - areaTop));
+			// keep the heading above the first rows in view
+			if (v.sel <= 1) off = 0;
+		}
+		if (v.rows.empty() && !v.empty.empty()) Para(c, g.pad, areaTop + int(14 * s), listW, v.empty, 19.0f * s, kDim, 6);
+		c.Clip(areaTop, areaBottom);
+		int selY = -1;
+		for (std::size_t i = 0; i < v.rows.size(); ++i) {
+			const Row& r = v.rows[i];
+			const int  top = areaTop + ry[i] - off;
+			if (top > areaBottom || top + rowH < areaTop) continue;
+			if (r.heading) {
+				c.Text(g.pad, top + int(8 * s), r.name, 13.0f * s, kDim);
+				if (!r.count.empty()) c.Text(g.pad + listW - c.TextWidth(r.count, 13.0f * s), top + int(8 * s), r.count, 13.0f * s, kDim);
+				continue;
+			}
+			const bool sel = int(i) == v.sel;
+			if (sel) {
+				selY = top;
+				const bool menu = v.menu.open;
+				c.Fill(g.pad, top, listW, rowH, kSelBg);
+				c.Frame(g.pad, top, listW, rowH, std::max(3, int(3 * s)), r.active && (r.cond == Condition::kCritical || r.cond == Condition::kDown) ? kRed : menu ? kLine : kInk);
+			}
+			const Rgb bar = r.active ? CondColor(r.cond) : kGrey;
+			c.Fill(g.pad, top, int(7 * s), rowH, bar, r.active ? 1.0f : 0.8f);
+			const float nf = 21.0f * s, sf = 14.0f * s;
+			const Rgb   nameInk = r.active ? kInk : r.locked ? Rgb{ 110, 118, 128 } : Rgb{ 190, 196, 204 };
+			const int   chipR = g.pad + listW - int(12 * s);
+			int         right = chipR;
+			if (!r.chip.empty()) right -= Chip(c, chipR, top + int(16 * s), r.chip, r.cond, r.active, r.locked, 13.0f * s) + int(10 * s);
+			if (r.combat) {
+				Swords(c, right - int(10 * s), top + rowH / 2, int(7 * s), kRedInk);
+				right -= int(28 * s);
+			}
+			const int tx = g.pad + int(22 * s), tw = right - tx - int(6 * s);
+			c.Text(tx, top + int(8 * s), c.Fit(r.name, nf, tw), nf, nameInk);
+			c.Text(tx, top + int(35 * s), c.Fit(r.sub, sf, tw), sf, r.locked ? Rgb{ 100, 108, 118 } : kDim);
+		}
+		c.NoClip();
+		if (off > 0) c.Fill(g.pad + listW + int(6 * s), areaTop, int(5 * s), int(5 * s), kDim);
+		if (total - off > areaBottom - areaTop) c.Fill(g.pad + listW + int(6 * s), areaBottom - int(5 * s), int(5 * s), int(5 * s), kDim);
+
+		// the detail panel
+		const Detail& d = v.detail;
+		if (g.wide && d.show) {
+			const int px = g.pad + listW + int(30 * s), pw = W - g.pad - px, py = areaTop - int(44 * s) + int(6 * s), ph = areaBottom - py;
+			c.Fill(px, py, pw, ph, kPanelBg);
+			const Rgb edge = d.active ? (d.cond == Condition::kCritical || d.cond == Condition::kDown ? kRed : kBlue) : kAvail;
+			c.Fill(px, py, std::max(3, int(4 * s)), ph, edge);
+			int aw = 0, ah = 0;
+			AvatarSize(W, H, aw, ah);
+			const int ax = px + int(24 * s), ay = py + int(16 * s);
+			if (!d.avatar.Empty()) c.Cover(d.avatar, ax, ay, aw, ah);
+			else {
+				c.VGradient(ax, ay, aw, ah, Rgb{ 42, 51, 64 }, Rgb{ 21, 26, 33 });
+				c.TextCentered(ax + aw / 2, ay + ah / 2 - int(36 * s), d.initials, 60.0f * s, Rgb{ 93, 103, 117 });
+			}
+			const bool hot = d.active && d.combat;
+			c.Frame(ax, ay, aw, ah, hot ? 2 : 1, hot ? CondColor(d.cond) : Rgb{ 58, 67, 80 });
+
+			const int tx = ax + aw + int(26 * s), tw = px + pw - tx - int(20 * s);
+			int       ty = ay + int(4 * s);
+			c.Text(tx, ty, c.Fit(d.name, 27.0f * s, tw), 27.0f * s, kInk);
+			ty += int(38 * s);
+			c.Text(tx, ty, c.Fit(d.sub, 14.0f * s, tw), 14.0f * s, kDim);
+			ty += int(32 * s);
+			const int lw = int(124 * s);
+			if (!d.condLabel.empty()) {
+				c.Text(tx, ty + int(2 * s), d.condLabel, 14.0f * s, kDim);
+				Chip(c, tx + lw + ChipWidth(c, d.chip, 12.0f * s), ty - int(2 * s), d.chip, d.cond, d.active, false, 12.0f * s);
+				if (d.active && d.health >= 0) {
+					const int segs = 8, sw = int(26 * s), sh = int(9 * s), sy = ty + int(22 * s);
+					const int on = d.cond == Condition::kDown ? 0 : std::clamp(int(std::ceil(d.health * float(segs) - 0.01f)), 1, segs);
+					for (int k = 0; k < segs; ++k) c.Fill(tx + lw + k * (sw + int(3 * s)), sy, sw, sh, k < on ? CondColor(d.cond) : Rgb{ 42, 49, 60 });
+					ty += int(16 * s);
+				}
+				ty += int(34 * s);
+			}
+			for (int k = 0; k < int(d.rows.size()); ++k) {
+				const auto& [label, value] = d.rows[std::size_t(k)];
+				c.Text(tx, ty + int(2 * s), c.Fit(label, 14.0f * s, lw - int(6 * s)), 14.0f * s, kDim);
+				c.Text(tx + lw, ty, c.Fit(value, 18.0f * s, tw - lw), 18.0f * s, k == d.hotRow ? kRedInk : kInk);
+				ty += int(30 * s);
+			}
+			if (!d.hint.empty()) Para(c, tx, std::max(ty + int(8 * s), ay + ah + int(14 * s)), px + pw - tx - int(20 * s), d.hint, 14.0f * s, kDim, 3);
+			// the commands for this member (Enter opens them), in rows from the bottom
+			{
+				const float                   f = 15.0f * s;
+				const int                     bh2 = int(34 * s), maxX = px + pw - int(16 * s);
+				std::vector<std::vector<int>> lines(1);
+				int                           lx = px + int(24 * s);
+				for (int k = 0; k < int(d.actions.size()); ++k) {
+					const int w = ButtonWidth(c, d.actions[std::size_t(k)], f);
+					if (lx + w > maxX && !lines.back().empty()) lines.emplace_back(), lx = px + int(24 * s);
+					lines.back().push_back(k);
+					lx += w + int(8 * s);
+				}
+				int by = py + ph - int(18 * s) - bh2 - (int(lines.size()) - 1) * (bh2 + int(8 * s));
+				for (const auto& line : lines) {
+					int bx = px + int(24 * s);
+					for (const int k : line) {
+						const Button& b = d.actions[std::size_t(k)];
+						const int     w = std::min(ButtonWidth(c, b, f), maxX - bx);
+						DrawButton(c, g, bx, by, w, bh2, b, false, f);
+						bx += w + int(8 * s);
+					}
+					by += bh2 + int(8 * s);
+				}
+			}
+
+			// the menu over the panel
+			if (v.menu.open) {
+				c.Fill(px, py, pw, ph, Rgb{ 0, 0, 0 }, 0.55f);
+				const float mf = 19.0f * s;
+				const int   ih = int(42 * s), mw = std::min(int(330 * s), pw);
+				const int   mh = int(36 * s) + int(v.menu.items.size()) * ih + int(10 * s);
+				const int   mx = g.pad + listW - int(10 * s);
+				int         my = selY >= 0 ? selY + int(rowH * 0.8f) : py;
+				my = std::clamp(my, py, std::max(py, areaBottom - mh));
+				c.Fill(mx, my, mw, mh, Rgb{ 27, 33, 43 });
+				c.Frame(mx, my, mw, mh, 2, kInk);
+				c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 13.0f * s, mw - int(36 * s)), 13.0f * s, kDim);
+				int iy = my + int(36 * s);
+				for (int k = 0; k < int(v.menu.items.size()); ++k) {
+					const Button& b = v.menu.items[std::size_t(k)];
+					if (k == v.menu.sel) {
+						c.Fill(mx + 2, iy, mw - 4, ih, Rgb{ 47, 56, 70 });
+						c.Frame(mx + 2, iy, mw - 4, ih, 2, kInk);
+					}
+					const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : kInk;
+					c.Text(mx + int(18 * s), iy + int(10 * s), c.Fit(b.label, mf, mw - int(36 * s)), mf, ink);
+					iy += ih;
+				}
+			}
+		} else if (v.menu.open) {
+			// upright: the menu as a box in the middle
+			const float mf = 20.0f * s;
+			const int   ih = int(44 * s), mw = W - 2 * g.pad, mh = int(40 * s) + int(v.menu.items.size()) * ih + int(10 * s);
+			const int   mx = g.pad, my = std::max(areaTop, (areaTop + areaBottom - mh) / 2);
+			c.Fill(0, 0, W, H, Rgb{ 0, 0, 0 }, 0.55f);
+			c.Fill(mx, my, mw, mh, Rgb{ 27, 33, 43 });
+			c.Frame(mx, my, mw, mh, 2, kInk);
+			c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 14.0f * s, mw - int(36 * s)), 14.0f * s, kDim);
+			int iy = my + int(40 * s);
+			for (int k = 0; k < int(v.menu.items.size()); ++k) {
+				const Button& b = v.menu.items[std::size_t(k)];
+				if (k == v.menu.sel) Sel(c, g, mx + 2, iy, mw - 4, ih);
+				const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : kInk;
+				c.Text(mx + int(18 * s), iy + int(10 * s), c.Fit(b.label, mf, mw - int(36 * s)), mf, ink);
+				iy += ih;
+			}
+		}
+
+		DrawPrompts(c, g, v.prompts, v.promptsLeft);
+		return c.Take();
+	}
+
+	Image DrawSettings(const SettingsScene& v, int W, int H)
+	{
+		Canvas    c(W, H);
+		const Geo g = G(W, H);
+		const float s = g.s;
+		Begin(c);
+		Header(c, g, v.header, "");
+		int       y = g.headerBottom + int(4 * s);
+		const int rh = int(54 * s);
+		const int fit = std::max(1, (g.promptTop - int(60 * s) - y) / rh);
+		const int top = std::clamp(v.sel - fit + 1, 0, std::max(0, int(v.rows.size()) - fit));
+		for (int i = top; i < int(v.rows.size()) && i < top + fit; ++i) {
+			const auto& [label, value] = v.rows[std::size_t(i)];
+			if (i == v.sel) Sel(c, g, g.pad - int(10 * s), y - int(9 * s), W - 2 * g.pad + int(20 * s), rh - int(6 * s));
+			c.Text(g.pad + int(4 * s), y, c.Fit(label, 22.0f * s, W / 2), 22.0f * s, kInk);
+			if (!value.empty()) {
+				const std::string vv = "\xE2\x80\xB9  " + value + "  \xE2\x80\xBA";  // ‹ value ›
+				c.Text(W - g.pad - int(4 * s) - c.TextWidth(vv, 21.0f * s), y, vv, 21.0f * s, i == v.sel ? kInk : kDim);
+			}
+			y += rh;
+		}
+		if (!v.note.empty()) Para(c, g.pad, g.promptTop - int(46 * s), W - 2 * g.pad, v.note, 16.0f * s, kDim, 2);
+		DrawPrompts(c, g, v.prompts);
+		return c.Take();
+	}
+
+	Image DrawMessage(const MessageScene& v, int W, int H)
+	{
+		Canvas    c(W, H);
+		const Geo g = G(W, H);
+		Begin(c);
+		Header(c, g, v.header, "");
+		int y = g.headerBottom + int(30 * g.s);
+		c.Text(g.pad, y, c.Fit(v.title, 27.0f * g.s, W - 2 * g.pad), 27.0f * g.s, kInk);
+		y += int(50 * g.s);
+		Para(c, g.pad, y, W - 2 * g.pad, v.text, 21.0f * g.s, kDim, 12);
+		DrawPrompts(c, g, v.prompts);
+		return c.Take();
+	}
+}
