@@ -51,6 +51,8 @@ namespace Squad
 		// the game now: every teammate, and the actors a_ids (members we know) wherever they are; a_combat = the
 		// player is in combat. false: no player (main menu)
 		virtual bool Live(const std::vector<uint32_t>& a_ids, const std::string& a_lockedAv, bool& a_combat, std::vector<Squad::Live>& a_out) = 0;
+		// hired crew and recruited companions wherever they are (ship, outposts, unassigned)
+		virtual void Roster(std::vector<CrewInfo>& a_out) { a_out.clear(); }
 		virtual void Console(const std::string& a_line) = 0;
 		virtual bool FormId(const std::string& a_editorId, uint32_t& a_id) = 0;  // a form by its editor id (quests)
 		virtual void SetTimer(const std::string& a_tag, uint32_t a_ms, bool a_repeat) = 0;  // 0 ms stops it
@@ -164,9 +166,10 @@ namespace Squad
 		std::set<uint32_t>              m_holding;
 		uint32_t                        m_main = 0;
 
-		std::vector<CrewInfo> m_crew;
+		std::vector<CrewInfo> m_crew, m_roster;
 		std::vector<Member>   m_members;  // active first
 		bool                  m_combat = false;
+		std::string           m_combatWho;  // for the log
 		std::set<uint32_t>    m_down;  // down at the last check (for the message)
 		std::string           m_widget;
 

@@ -80,6 +80,8 @@ namespace
 				if (l.teammate || std::find(ids.begin(), ids.end(), id) != ids.end()) out.push_back(l);
 			return true;
 		}
+		std::vector<CrewInfo> roster;  // hired / recruited anywhere
+		void Roster(std::vector<CrewInfo>& out) override { out = roster; }
 		void Console(const std::string& l) override { console.push_back(l); }
 		std::map<std::string, uint32_t> forms = { { "TGAH_TerminalSystemQuest", 0x0A000884 }, { "TGAH_Companions", 0x0A000883 } };
 		bool FormId(const std::string& e, uint32_t& id) override
@@ -230,6 +232,9 @@ namespace
 		host.Add(0x7002, "Marika Boros", true, 0.0f, false, 22, true);
 		host.Add(0x7003, "Never Met", false, 1.0f);  // not in the crew, never a teammate: not shown
 		host.store[kCharacter]["squad"] = R"({"known":{"00006001":"Barrett","00006002":"Matteo Khatri"}})";
+		// Rafael: recruited, at an outpost, never in the squad since Squad Link came
+		host.Add(0x6003, "Rafael Aguerro", false, 1.0f);
+		host.roster = { { 0x6003, "Rafael Aguerro", "Außenposten Jemison", false, -1 } };
 		Open(app);
 		CHECK(host.page.find("mem:screen") != std::string::npos);
 		CHECK(host.lastFetch == "crew" && host.timers["tick"] == 1000);
@@ -240,6 +245,7 @@ namespace
 		CHECK(Find(app, "Matteo Khatri") && Find(app, "Matteo Khatri")->locked);
 		CHECK(Find(app, "Heller") && !Find(app, "Heller")->active && Find(app, "Heller")->group == Group::kCrew);
 		CHECK(!Find(app, "Never Met"));
+		CHECK(Find(app, "Rafael Aguerro") && !Find(app, "Rafael Aguerro")->active && Find(app, "Rafael Aguerro")->where == "Außenposten Jemison");
 		CHECK(Find(app, "Marika Boros")->cond == Condition::kDown);
 		CHECK(host.notified.find("Marika") != std::string::npos);
 		CHECK(host.widget == "Marika Boros kampfunfähig");
@@ -359,6 +365,25 @@ namespace
 		CHECK(host.widget.empty());
 		Save(host, "squad_4_settings_de.png");
 		CHECK(Key(app, kBack) == 0);  // back to the phone's settings
+
+		// the settings button right of the squad's commands opens the settings in the app
+		app.OnEvent({ kClose, "", 0, 0, "" });
+		Open(app);
+		Key(app, kUp);
+		for (int i = 0; i < 8; ++i) Key(app, kRight);
+		CHECK(app.FocusButton() == 4);  // Folgen, Position halten, Sammeln, Alle entlassen, Einstellungen
+		Save(host, "squad_8_settings_button_de.png");
+		Key(app, kEnter);
+		CHECK(app.CurrentView() == App::View::kSettings);
+		CHECK(Key(app, kBack) == 1 && app.CurrentView() == App::View::kSquad);
+		Key(app, kDown);
+		CHECK(app.FocusButton() == -1);
+
+		// a nearly square screen (a datapad-like phone model): same proportions, more rows
+		app.OnEvent({ kClose, "", 0, 0, "" });
+		host.w = 1332, host.h = 990;
+		Open(app);
+		Save(host, "squad_9_square_de.png");
 
 		// upright screen
 		app.OnEvent({ kClose, "", 0, 0, "" });

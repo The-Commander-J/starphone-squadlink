@@ -6,8 +6,9 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
 - Alle aktiven Follower, getrennt nach **Constellation** und **Crew**, mit Zustand statt Zahlen:
   **NOMINAL** (grün, über 60 % Lebenspunkte), **CAUTION** (gelb, 30–60 %), **CRITICAL** (rot, unter 30 %),
   **DOWN** (kampfunfähig)
-- Kampfstatus für jeden Follower und für dich (**IM KAMPF** oben rechts)
-- Darunter alle **verfügbaren** Mitglieder, die du schon getroffen oder angeheuert hast, mit Ort; für eine Mission
+- Kampfstatus für jeden Follower und für dich (oben rechts grün **STAND-BY** oder rot **IM KAMPF**)
+- Darunter alle **verfügbaren** Mitglieder, die du schon angeheuert oder rekrutiert hast, mit Ort, auch auf
+  Außenposten oder anderen Schiffen; für eine Mission
   festgelegte Begleiter erscheinen als **GESPERRT**
 - **Truppbefehle** für alle: Folgen, Position halten, Sammeln, Alle entlassen
 - **Einzelbefehle** direkt aus der Liste (Enter): Position halten / Folgen, Zu mir holen, Inventar, Als Hauptbegleiter,
@@ -43,7 +44,7 @@ installiere die ZIP mit MO2 / Vortex als Mod.
 Die Liste aktualisiert sich jede Sekunde, solange die App offen ist. Bei weggestecktem Handy prüft sie alle drei
 Sekunden, ob jemand kampfunfähig ist (Nachricht und Zeile auf dem Startbildschirm, beides abschaltbar).
 
-**Einstellungen** (unter *Einstellungen > App-Einstellungen* des Handys): Sprache, Zeile auf dem Startbildschirm,
+**Einstellungen** (Knopf rechts neben den Truppbefehlen, oder *Einstellungen > App-Einstellungen* des Handys): Sprache, Zeile auf dem Startbildschirm,
 Nachricht bei kampfunfähig.
 
 ## Befehle und The Gang's All Here: `StarPhoneSquadLink.ini`
@@ -88,8 +89,10 @@ Ein Bild pro Mitglied als PNG oder JPG im Hochformat 4:5 (z. B. 320 × 400) nach
 
 - **Im Trupp:** alle, die das Spiel gerade als Begleiter führt (Teammate), plus alle, denen Squad Link *Position
   halten* gesagt hat. *Folgt* / *Hält Position* kommt aus dem Folgen-Zustand des Spiels (`FollowerState`).
-- **Verfügbar:** die Crew deines Heimatschiffs und alle, die schon einmal im Trupp waren (pro Charakter gemerkt).
-  Nie getroffene oder nie angeheuerte Crew erscheint nicht.
+- **Verfügbar:** alle, die das Spiel als angeheuerte Crew oder rekrutierte Begleiter führt (Fraktionen
+  `CurrentCrewFaction`, `AvailableCrewFaction`, `PotentialCrewFaction`; egal ob Schiff, Außenposten oder ohne
+  Posten), die Crew deines Heimatschiffs und alle, die schon einmal im Trupp waren (pro Charakter gemerkt). Nie
+  getroffene oder nie angeheuerte Crew erscheint nicht.
 - **Zustand:** Lebenspunkte aktuell / maximal; *DOWN* bei Bleedout.
 - **Gesperrt:** der Wert `COM_PQ_LockedIn` des Begleiters (änderbar in der INI unter `[status]`).
 

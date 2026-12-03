@@ -11,6 +11,10 @@ namespace Squad
 			kRedInk{ 255, 106, 85 }, kGrey{ 74, 82, 94 }, kAvail{ 61, 95, 128 }, kAvailInk{ 143, 180, 217 }, kBlue{ 48, 128, 194 };
 		const Rgb kSelBg{ 38, 46, 58 }, kButton{ 24, 30, 38 }, kButtonLine{ 51, 59, 71 }, kWarn{ 235, 120, 110 }, kPanelBg{ 23, 28, 36 };
 
+		// the size everything scales with: the shorter side, on a landscape screen at most as if it were 1332 wide (a
+		// nearly square screen keeps the proportions of 1332 x 737 and gets more room for the lists)
+		float Ref(int W, int H) { return W > H ? std::min(float(H), float(W) * 737.0f / 1332.0f) : float(std::min(W, H)); }
+
 		// the frame every page shares: header with the four-colour stripe, key help at the bottom where the phone
 		// draws its own (8 % of its screen high, 1.5 % above the bottom; the phone's screen is ours plus its status bar)
 		struct Geo
@@ -30,7 +34,7 @@ namespace Squad
 			Geo g;
 			g.W = W, g.H = H;
 			g.wide = W > H;
-			const float m = float(std::min(W, H));
+			const float m = Ref(W, H);
 			g.s = m / 737.0f;
 			g.pad = int(m * 0.05f);
 			g.hf = m * 0.075f;
@@ -39,7 +43,7 @@ namespace Squad
 			const float full = float(H) / 0.9235f;
 			g.promptH = int(full * 0.08f);
 			g.promptTop = H - g.promptH - int(full * 0.015f);
-			g.pf = std::max(12.0f, full * 0.034f);
+			g.pf = std::max(12.0f, std::min(full * 0.034f, 25.0f * g.s));
 			return g;
 		}
 
@@ -50,7 +54,7 @@ namespace Squad
 			const int   rw = a_right.empty() ? 0 : c.TextWidth(a_right, cf);
 			c.Text(g.pad, hy, c.Fit(a_title, g.hf, g.W - 2 * g.pad - rw - (rw ? int(30 * g.s) : 0)), g.hf, kInk);
 			if (!a_right.empty()) c.Text(g.W - g.pad - rw, hy + int(g.hf * 0.45f), a_right, cf, kDim);
-			const int sy = hy + int(g.hf * 1.22f), sw = std::max(8, std::min(g.W, g.H) / 22);
+			const int sy = hy + int(g.hf * 1.22f), sw = std::max(8, int(Ref(g.W, g.H)) / 22);
 			for (int i = 0; i < 4; ++i) c.Fill(g.pad + i * sw, sy, sw, std::max(3, g.H / 260), kStripe[i]);
 		}
 
@@ -177,7 +181,7 @@ namespace Squad
 
 	void AvatarSize(int a_w, int a_h, int& a_aw, int& a_ah)
 	{
-		const float s = float(std::min(a_w, a_h)) / 737.0f;
+		const float s = Ref(a_w, a_h) / 737.0f;
 		a_aw = int(176 * s);
 		a_ah = int(220 * s);
 	}
@@ -189,15 +193,21 @@ namespace Squad
 		const float s = g.s;
 		Begin(c);
 		Header(c, g, v.header, v.right);
-		if (v.combat && !v.combatLabel.empty()) {
-			// a red "IN COMBAT" pill left of the count
+		if (!v.combatLabel.empty()) {
+			// the squad's state left of the count: red "IN COMBAT" with crossed swords, else green "STAND-BY"
 			const float cf = g.hf * 0.45f, pf = 16.0f * s;
 			const int   rw = c.TextWidth(v.right, cf);
-			const int   pw = c.TextWidth(v.combatLabel, pf) + int(46 * s), ph = int(30 * s);
+			const auto& label = v.combat ? v.combatLabel : v.idleLabel;
+			const int   pw = c.TextWidth(label, pf) + int(v.combat ? 46 * s : 28 * s), ph = int(30 * s);
 			const int   px = W - g.pad - rw - int(16 * s) - pw, py = int(float(H) * 0.018f) + int(g.hf * 0.45f) - int(3 * s);
-			c.Fill(px, py, pw, ph, kRed);
-			Swords(c, px + int(16 * s), py + ph / 2, int(6 * s), kInk);
-			c.Text(px + int(32 * s), py + int(6 * s), v.combatLabel, pf, kInk);
+			if (v.combat) {
+				c.Fill(px, py, pw, ph, kRed);
+				Swords(c, px + int(16 * s), py + ph / 2, int(6 * s), kInk);
+				c.Text(px + int(32 * s), py + int(6 * s), label, pf, kInk);
+			} else {
+				c.Frame(px, py, pw, ph, std::max(1, int(2 * s)), kGreen);
+				c.Text(px + int(14 * s), py + int(6 * s), label, pf, kGreenInk);
+			}
 		}
 
 		// the squad's commands
@@ -212,9 +222,18 @@ namespace Squad
 				for (const auto& l : lines) c.Text(x, ly, l, 13.0f * s, kDim), ly += int(16 * s);
 				x += int(110 * s);
 			}
+			// the settings button at the right end
+			int right = W - g.pad;
+			if (!v.settingsLabel.empty()) {
+				const Button sb{ v.settingsLabel, true, false };
+				const int    sw = ButtonWidth(c, sb, bf);
+				right -= sw;
+				DrawButton(c, g, right, y, sw, bh, sb, v.settingsSel, bf);
+				right -= int(10 * s);
+			}
 			for (int i = 0; i < int(v.buttons.size()); ++i) {
 				int bw = ButtonWidth(c, v.buttons[std::size_t(i)], bf);
-				if (x + bw > W - g.pad) bw = std::max(int(40 * s), W - g.pad - x);
+				if (x + bw > right) bw = std::max(int(40 * s), right - x);
 				if (bw <= int(40 * s)) break;
 				DrawButton(c, g, x, y, bw, bh, v.buttons[std::size_t(i)], i == v.button, bf);
 				x += bw + int(10 * s);
@@ -312,12 +331,12 @@ namespace Squad
 			ty += int(38 * s);
 			c.Text(tx, ty, c.Fit(d.sub, 14.0f * s, tw), 14.0f * s, kDim);
 			ty += int(32 * s);
-			const int lw = int(124 * s);
+			const int lw = std::min(int(124 * s), tw * 2 / 5);
 			if (!d.condLabel.empty()) {
 				c.Text(tx, ty + int(2 * s), d.condLabel, 14.0f * s, kDim);
 				Chip(c, tx + lw + ChipWidth(c, d.chip, 12.0f * s), ty - int(2 * s), d.chip, d.cond, d.active, false, 12.0f * s);
 				if (d.active && d.health >= 0) {
-					const int segs = 8, sw = int(26 * s), sh = int(9 * s), sy = ty + int(22 * s);
+					const int segs = 8, sw = std::max(4, std::min(int(26 * s), (tw - lw) / segs - int(3 * s))), sh = int(9 * s), sy = ty + int(22 * s);
 					const int on = d.cond == Condition::kDown ? 0 : std::clamp(int(std::ceil(d.health * float(segs) - 0.01f)), 1, segs);
 					for (int k = 0; k < segs; ++k) c.Fill(tx + lw + k * (sw + int(3 * s)), sy, sw, sh, k < on ? CondColor(d.cond) : Rgb{ 42, 49, 60 });
 					ty += int(16 * s);

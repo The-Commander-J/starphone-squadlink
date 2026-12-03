@@ -153,6 +153,91 @@ namespace
 		return true;
 	}
 
+	// ---- hired crew and recruited companions anywhere (ship, outposts, unassigned) ----
+	// The game puts them in factions: CurrentCrewFaction (Starfield.esm 00014312, as The Gang's All Here checks hired
+	// crew), AvailableCrewFaction (SQ_CrewScript) and PotentialCrewFaction (SQ_CompanionsScript, recruited
+	// companions). Unloaded actors are found in the game's map of all forms (as StarPhone Pro Max finds its outpost
+	// beacons: src/stats.cpp ScanBeacons).
+	constexpr REL::ID          kAllForms{ 883341 };
+	std::vector<std::uint32_t> g_rosterIds;  // actor references (cleared when a save loads)
+
+	std::vector<RE::TESFaction*> CrewFactions()
+	{
+		static std::vector<RE::TESFaction*> out;
+		static bool                         tried = false;
+		if (!tried) {
+			tried = true;
+			if (auto* f = RE::TESForm::LookupByID<RE::TESFaction>(0x00014312)) out.push_back(f);
+			for (const char* edid : { "CurrentCrewFaction", "AvailableCrewFaction", "PotentialCrewFaction" })
+				if (auto* f = RE::TESForm::LookupByEditorID<RE::TESFaction>(edid); f && std::find(out.begin(), out.end(), f) == out.end())
+					out.push_back(f);
+			REX::INFO("crew factions: {}", out.size());
+			for (auto* f : out) REX::INFO("  faction {:08X}", f->GetFormID());
+		}
+		return out;
+	}
+
+	std::string LocationName(RE::TESObjectREFR* a_ref)
+	{
+		RE::BGSLocation* loc = a_ref->GetCurrentLocation();
+		if (!loc) loc = a_ref->GetEditorLocation();
+		const char* n = loc ? loc->GetFullName() : nullptr;
+		return n ? n : "";
+	}
+
+	void GameRoster(std::vector<Squad::CrewInfo>& a_out)
+	{
+		a_out.clear();
+		auto*      player = RE::PlayerCharacter::GetSingleton();
+		const auto factions = CrewFactions();
+		auto*      map = *reinterpret_cast<std::uint8_t**>(kAllForms.address());
+		if (!player || factions.empty() || !map) return;
+		// the actor references: from one pass over all forms, again every five minutes (persistent actors are in the
+		// map from the start; the pass is too slow to repeat every few seconds)
+		auto&      ids = g_rosterIds;
+		static std::chrono::steady_clock::time_point scanned{};
+		const auto now = std::chrono::steady_clock::now();
+		if (ids.empty() || now - scanned > std::chrono::minutes(5)) {
+			ids.clear();
+			scanned = now;
+			auto* lock = reinterpret_cast<RE::BSReadWriteLock*>(map + 0x30);
+			lock->LockRead();
+			const auto* entries = *reinterpret_cast<const std::uint8_t* const*>(map + 0x10);
+			const auto  capacity = *reinterpret_cast<const std::uint64_t*>(map + 0x18);
+			for (std::uint64_t i = 0; entries && i < capacity && i < (1ull << 26); ++i) {
+				const auto* e = entries + i * 0x18;
+				if (*reinterpret_cast<const std::int32_t*>(e + 0x10) == -1) continue;  // empty slot
+				const auto* form = *reinterpret_cast<const RE::TESForm* const*>(e + 8);
+				if (!form || *reinterpret_cast<const std::uint32_t*>(e) != form->GetFormID()) continue;
+				if (form->GetFormType() == RE::FormType::kACHR) ids.push_back(form->GetFormID());
+			}
+			lock->UnlockRead();
+			REX::INFO("roster: {} actor references", ids.size());
+		}
+		std::vector<RE::Actor*> actors;
+		for (const auto id : ids)
+			if (auto* a = RE::TESForm::LookupByID<RE::Actor>(id)) actors.push_back(a);
+		for (auto* a : actors) {
+			if (a == player || a->IsDeleted()) continue;
+			bool in = false;
+			for (auto* f : factions) in = in || a->IsInFaction(f);
+			if (!in) continue;
+			Squad::CrewInfo c;
+			c.id = a->GetFormID();
+			if (const char* n = a->GetDisplayFullName()) c.name = n;
+			if (c.name.empty() || c.name == "Crew" || c.name == "Crew Member") continue;  // generic crew
+			c.dead = a->IsDead();
+			c.where = LocationName(a);
+			a_out.push_back(std::move(c));
+		}
+		static std::size_t logged = std::size_t(-1);
+		if (logged != a_out.size()) {
+			logged = a_out.size();
+			REX::INFO("roster: {} hired / recruited ({} actors scanned)", a_out.size(), actors.size());
+			for (const auto& c : a_out) REX::INFO("  {:08X} '{}' {}{}", c.id, c.name, c.where, c.dead ? " (dead)" : "");
+		}
+	}
+
 	// one worker thread for drawing
 	class Worker
 	{
@@ -243,6 +328,8 @@ namespace
 		{
 			return GameLive(a_ids, a_lockedAv, a_combat, a_out);
 		}
+
+		void Roster(std::vector<Squad::CrewInfo>& a_out) override { GameRoster(a_out); }
 
 		void Console(const std::string& a_line) override { RunConsole(a_line); }
 
@@ -361,6 +448,7 @@ namespace
 			const bool load = op == Op::kLoadMostRecent || op == Op::kQuickload || op == Op::kLoad || op == Op::kLoadNamedFile;
 			if (load && a_event.status == St::kBegin) {
 				std::lock_guard lk(g_lock);
+				g_rosterIds.clear();
 				if (g_squad) g_squad->OnGameLoad();
 			}
 			return RE::BSEventNotifyControl::kContinue;

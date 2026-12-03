@@ -55,8 +55,10 @@ namespace Squad
 
 	struct SquadScene
 	{
-		std::string              header, right, combatLabel;
-		bool                     combat = false;
+		std::string              header, right, combatLabel, idleLabel;
+		bool                     combat = false;     // the player or a member is in combat
+		std::string              settingsLabel;      // the button at the right of the squad's commands
+		bool                     settingsSel = false;
 		std::string              squadLabel;  // "GANZER TRUPP"
 		std::vector<Button>      buttons;
 		int                      button = -1;  // selected squad button, -1: the list has the focus

@@ -161,9 +161,13 @@ namespace Squad
 			m_members.clear();
 			return;
 		}
+		// the phone's crew list (home ship, with distances) and everyone hired or recruited (outposts too)
+		std::vector<CrewInfo> crew = m_crew;
+		for (const auto& r : m_roster)
+			if (std::none_of(crew.begin(), crew.end(), [&](const CrewInfo& c) { return c.id == r.id; })) crew.push_back(r);
 		std::vector<uint32_t> ids;
 		for (const auto& [id, name] : m_known) ids.push_back(id);
-		for (const auto& c : m_crew) ids.push_back(c.id);
+		for (const auto& c : crew) ids.push_back(c.id);
 		for (const auto id : m_holding) ids.push_back(id);
 		std::sort(ids.begin(), ids.end());
 		ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
@@ -171,12 +175,20 @@ namespace Squad
 		std::vector<Squad::Live> live;
 		bool                     combat = false;
 		if (!m_host.Live(ids, m_config.lockedAv, combat, live)) return;  // keep what we had (loading screen, menu)
+		{
+			// who is in combat, in the log when it changes (to check the game's combat state)
+			std::string who = combat ? "player" : "";
+			for (const auto& l : live)
+				if (l.combat) who += (who.empty() ? "" : ", ") + l.name;
+			if (who != m_combatWho) m_host.Log("combat: " + (who.empty() ? std::string("nobody") : who));
+			m_combatWho = who;
+		}
 		m_combat = combat;
 
 		std::map<uint32_t, const Squad::Live*> byId;
 		for (const auto& l : live) byId[l.id] = &l;
 		std::map<uint32_t, const CrewInfo*> crewById;
-		for (const auto& c : m_crew) crewById[c.id] = &c;
+		for (const auto& c : crew) crewById[c.id] = &c;
 
 		std::vector<Member> active, avail;
 		auto make = [&](uint32_t a_id) {
@@ -235,7 +247,7 @@ namespace Squad
 			inSquad.insert(id);
 		}
 		// the rest: crew of the home ship and everyone met before (never met: not shown)
-		for (const auto& c : m_crew) Learn(c.id, c.name);
+		for (const auto& c : crew) Learn(c.id, c.name);
 		for (const auto& [id, name] : m_known) {
 			if (inSquad.count(id)) continue;
 			Member m = make(id);
@@ -473,6 +485,7 @@ namespace Squad
 			m_settingsFromPhone = ev.target == "settings";
 			m_view = m_settingsFromPhone ? View::kSettings : View::kSquad;
 			m_host.Fetch("crew", "crew");
+			m_host.Roster(m_roster);
 			Refresh();
 			m_host.SetTimer("tick", 1000, true);
 			Show();
@@ -490,7 +503,10 @@ namespace Squad
 			}
 		case kTimer:
 			if (ev.target == "tick" && m_shown) {
-				if (++m_ticks % 10 == 0) m_host.Fetch("crew", "crew");
+				if (++m_ticks % 10 == 0) {
+					m_host.Fetch("crew", "crew");
+					m_host.Roster(m_roster);
+				}
 				Refresh();
 				Redraw();
 			} else if (ev.target == "watch" && !m_shown && m_charLoaded) {
@@ -522,6 +538,7 @@ namespace Squad
 		m_charLoaded = false;
 		m_members.clear();
 		m_crew.clear();
+		m_roster.clear();
 		m_down.clear();
 		m_menu = false;
 		m_selId = 0;
@@ -576,21 +593,27 @@ namespace Squad
 			}
 
 		if (m_button >= 0) {
+			// the squad's commands, then the settings button (index items.size())
 			const auto items = SquadItems();
-			if (items.empty()) m_button = -1;
-		}
-		if (m_button >= 0) {
-			const auto items = SquadItems();
-			m_button = std::min(m_button, int(items.size()) - 1);
+			const int  last = int(items.size());
+			m_button = std::min(m_button, last);
 			switch (a_key) {
 			case kLeft: m_button = std::max(0, m_button - 1); break;
-			case kRight: m_button = std::min(int(items.size()) - 1, m_button + 1); break;
+			case kRight: m_button = std::min(last, m_button + 1); break;
 			case kDown:
 				if (members.empty()) return 1;
 				m_button = -1;
 				break;
 			case kUp: return 1;
 			case kEnter: {
+				if (m_button == last) {
+					m_view = View::kSettings;
+					m_settingsFromPhone = false;
+					m_settingsSel = 0;
+					m_host.Sound("ok");
+					Redraw();
+					return 1;
+				}
 				const Item& it = items[std::size_t(m_button)];
 				if (!it.enabled) {
 					NotSetUp(it.cmd);
@@ -617,10 +640,7 @@ namespace Squad
 
 		switch (a_key) {
 		case kUp:
-			if (cur <= 0) {
-				if (SquadItems().empty()) return 1;
-				m_button = 0;
-			}
+			if (cur <= 0) m_button = 0;  // the squad's commands (or only the settings button)
 			else m_selId = m_members[std::size_t(members[std::size_t(cur - 1)])].id;
 			break;
 		case kDown:
@@ -767,11 +787,14 @@ namespace Squad
 			}
 			s.right = std::to_string(active) + T(" im Trupp", " in squad");
 			if (holding) s.right += kDot + std::to_string(holding) + T(" hält Position", " holding");
-			s.combat = anyCombat;
+			s.combat = anyCombat || m_combat;
 			s.combatLabel = T("IM KAMPF", "IN COMBAT");
+			s.idleLabel = "STAND-BY";
+			s.settingsLabel = T("Einstellungen", "Settings");
 			s.squadLabel = T("GANZER TRUPP", "WHOLE SQUAD");
 			for (const auto& it : SquadItems()) s.buttons.push_back({ it.label, it.enabled && active > 0, it.danger });
 			s.button = m_button;
+			s.settingsSel = m_button >= 0 && m_button == int(SquadItems().size());
 			s.tabs = { "Constellation (" + std::to_string(con[0]) + "/" + std::to_string(conAll[0]) + ")",
 				"Crew (" + std::to_string(con[1]) + "/" + std::to_string(conAll[1]) + ")" };
 			s.tab = m_tab;
