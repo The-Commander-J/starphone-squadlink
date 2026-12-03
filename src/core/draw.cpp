@@ -165,6 +165,18 @@ namespace Squad
 			}
 		}
 
+		// a warning triangle (filled, with "!") of height h, its top at y
+		void Warning(Canvas& c, int cx, int y, int h, Rgb a_fill, Rgb a_mark)
+		{
+			for (int r = 0; r < h; ++r) {
+				const int half = int(float(r + 1) * 0.58f);
+				c.Fill(cx - half, y + r, 2 * half + 1, 1, a_fill);
+			}
+			const int t = std::max(2, h / 9);
+			c.Fill(cx - t / 2, y + h * 2 / 5, t, h * 3 / 10, a_mark);
+			c.Fill(cx - t / 2, y + h * 4 / 5 - t / 2, t, t, a_mark);
+		}
+
 		void DrawButton(Canvas& c, const Geo& g, int x, int y, int w, int h, const Button& b, bool a_sel, float f)
 		{
 			if (a_sel) Sel(c, g, x, y, w, h);
@@ -201,6 +213,8 @@ namespace Squad
 			const int   pw = c.TextWidth(label, pf) + int(v.combat ? 46 * s : 28 * s), ph = int(30 * s);
 			const int   px = W - g.pad - rw - int(16 * s) - pw, py = int(float(H) * 0.018f) + int(g.hf * 0.45f) - int(3 * s);
 			if (v.combat) {
+				const int th = int(28 * s);
+				Warning(c, px - int(22 * s), py + (ph - th) / 2, th, kRed, kInk);
 				c.Fill(px, py, pw, ph, kRed);
 				Swords(c, px + int(16 * s), py + ph / 2, int(6 * s), kInk);
 				c.Text(px + int(32 * s), py + int(6 * s), label, pf, kInk);
@@ -225,10 +239,16 @@ namespace Squad
 			// the settings button at the right end
 			int right = W - g.pad;
 			if (!v.settingsLabel.empty()) {
-				const Button sb{ v.settingsLabel, true, false };
-				const int    sw = ButtonWidth(c, sb, bf);
+				// a gear (Segoe icon font), else the word
+				const int sw = bh;
 				right -= sw;
-				DrawButton(c, g, right, y, sw, bh, sb, v.settingsSel, bf);
+				DrawButton(c, g, right, y, sw, bh, Button{ "", true, false }, v.settingsSel, bf);
+				if (!c.Icon(0xE713, right + sw / 2, y + bh / 2, 22.0f * s, kInk)) {
+					const Button sb{ v.settingsLabel, true, false };
+					const int    tw = ButtonWidth(c, sb, bf);
+					right += sw - tw;
+					DrawButton(c, g, right, y, tw, bh, sb, v.settingsSel, bf);
+				}
 				right -= int(10 * s);
 			}
 			for (int i = 0; i < int(v.buttons.size()); ++i) {
@@ -350,31 +370,6 @@ namespace Squad
 				ty += int(30 * s);
 			}
 			if (!d.hint.empty()) Para(c, tx, std::max(ty + int(8 * s), ay + ah + int(14 * s)), px + pw - tx - int(20 * s), d.hint, 14.0f * s, kDim, 3);
-			// the commands for this member (Enter opens them), in rows from the bottom
-			{
-				const float                   f = 15.0f * s;
-				const int                     bh2 = int(34 * s), maxX = px + pw - int(16 * s);
-				std::vector<std::vector<int>> lines(1);
-				int                           lx = px + int(24 * s);
-				for (int k = 0; k < int(d.actions.size()); ++k) {
-					const int w = ButtonWidth(c, d.actions[std::size_t(k)], f);
-					if (lx + w > maxX && !lines.back().empty()) lines.emplace_back(), lx = px + int(24 * s);
-					lines.back().push_back(k);
-					lx += w + int(8 * s);
-				}
-				int by = py + ph - int(18 * s) - bh2 - (int(lines.size()) - 1) * (bh2 + int(8 * s));
-				for (const auto& line : lines) {
-					int bx = px + int(24 * s);
-					for (const int k : line) {
-						const Button& b = d.actions[std::size_t(k)];
-						const int     w = std::min(ButtonWidth(c, b, f), maxX - bx);
-						DrawButton(c, g, bx, by, w, bh2, b, false, f);
-						bx += w + int(8 * s);
-					}
-					by += bh2 + int(8 * s);
-				}
-			}
-
 			// the menu over the panel
 			if (v.menu.open) {
 				c.Fill(px, py, pw, ph, Rgb{ 0, 0, 0 }, 0.55f);

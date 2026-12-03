@@ -154,7 +154,7 @@ namespace
 		CHECK(ConditionOf(-1, false, false) == Condition::kUnknown);
 
 		Config c = Config::Defaults();
-		CHECK(c.IsConstellation("sarah morgan") && c.IsConstellation("Andreja") && !c.IsConstellation("Vasco"));
+		CHECK(c.IsConstellation("sarah morgan") && c.IsConstellation("Andreja") && c.IsConstellation("Vasco") && !c.IsConstellation("Heller"));
 		CHECK(c.Lines(Cmd::kRally, { 0x5986, "Sarah Morgan" }) == std::vector<std::string>{ "00005986.moveto player" });
 		// the functions of The Gang's All Here when its quests exist, else the game's follower system
 		const auto tgah = [](const std::string& e, uint32_t& id) { id = e == "TGAH_TerminalSystemQuest" ? 0x0A000884 : e == "TGAH_Companions" ? 0x0A000883 : 0; return id != 0; };
@@ -208,6 +208,7 @@ namespace
 		WriteAvatar(host.dir);
 		// a file from 0.1.0 (no version, empty commands) is replaced, the old one kept
 		WriteFile(std::filesystem::path(host.dir) / kIniName, "[commands]\nrally = {id}.moveto player\nhold =\n");
+		host.store[kGlobal]["settings"] = R"({"language":1})";  // German (English is the default)
 		App app(host);
 		app.Start();
 		CHECK(std::filesystem::exists(std::filesystem::path(host.dir) / (std::string(kIniName) + ".bak")));
@@ -268,11 +269,12 @@ namespace
 		CHECK(host.console.size() == 1 && host.console.back() == "cqf 0A000884 \"Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitFollower\" 00005987");
 		CHECK(app.Holding().count(0x5987) == 1 && Find(app, "Sam Coe")->holding && !app.MenuOpen());
 		Key(app, kEnter);
-		Key(app, kDown);  // Zu mir holen
+		Key(app, kDown);
+		Key(app, kDown);  // Folgen, Position halten, Zu mir holen
 		Key(app, kEnter);
 		CHECK(host.console.back() == "00005987.moveto player");
 		Key(app, kEnter);
-		for (int i = 0; i < 3; ++i) Key(app, kDown);  // Folgen, Zu mir holen, Inventar, Als Hauptbegleiter
+		for (int i = 0; i < 4; ++i) Key(app, kDown);  // Folgen, Position halten, Zu mir holen, Inventar, Als Hauptbegleiter
 		Key(app, kEnter);
 		CHECK(host.console.back() == "cqf 0A000883 \"Aurie:TGAH:Quest:CompanionsScript.SetMainCompanion\" 00005987" && app.MainId() == 0x5987);
 		// the game's follower state wins over what Squad Link remembers
@@ -345,8 +347,13 @@ namespace
 			host.forms = { { "TGAH_TerminalSystemQuest", 0x0A000884 }, { "TGAH_Companions", 0x0A000883 } };
 		}
 
-		// combat, the crew tab, in English
-		host.german = false;
+		// combat, the crew tab, in English (switched in the settings)
+		app.OnEvent({ kClose, "", 0, 0, "" });
+		Open(app, "settings");
+		Key(app, kRight);  // language: English
+		CHECK(host.store[kGlobal]["settings"].find("\"language\":2") != std::string::npos);
+		app.OnEvent({ kClose, "", 0, 0, "" });
+		Open(app);
 		host.combat = true;
 		host.world[0x7001].combat = true;
 		host.world[0x7002].combat = true;
@@ -357,9 +364,9 @@ namespace
 
 		// settings (from the phone's app settings)
 		app.OnEvent({ kClose, "", 0, 0, "" });
-		host.german = true;
 		Open(app, "settings");
 		CHECK(app.CurrentView() == App::View::kSettings);
+		Key(app, kLeft);  // back to German
 		Key(app, kDown);
 		Key(app, kRight);  // home screen line off
 		CHECK(host.widget.empty());

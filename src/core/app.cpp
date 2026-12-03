@@ -63,9 +63,7 @@ namespace Squad
 
 	bool App::German() const
 	{
-		if (m_settings.language == 1) return true;
-		if (m_settings.language == 2) return false;
-		return m_host.PreferGerman();
+		return m_settings.language == 1;  // English unless German is chosen
 	}
 
 	void App::Start()
@@ -369,7 +367,9 @@ namespace Squad
             if (m_config.Has(c)) v.push_back({ c, CmdLabel(c, false), a_enabled, a_danger });
 		};
 		if (m.active) {
+			// both, the current state's opposite first (the game's follower state can lag behind)
 			add(m.holding ? Cmd::kFollow : Cmd::kHold);
+			add(m.holding ? Cmd::kHold : Cmd::kFollow);
 			add(Cmd::kRally);
 			add(Cmd::kInventory);
 			if (con && m.id != m_main) add(Cmd::kMain);
@@ -675,7 +675,7 @@ namespace Squad
 		case kRight:
 		case kEnter: {
 			const int dir = a_key == kLeft ? -1 : 1;
-			if (m_settingsSel == 0) m_settings.language = (m_settings.language + 3 + dir) % 3;
+			if (m_settingsSel == 0) m_settings.language = m_settings.language == 1 ? 2 : 1;
 			else if (m_settingsSel == 1) m_settings.widget = !m_settings.widget;
 			else m_settings.notifyDown = !m_settings.notifyDown;
 			const std::string s = m_settings.Save();
@@ -762,8 +762,7 @@ namespace Squad
 		} else if (m_view == View::kSettings) {
 			SettingsScene s;
 			s.header = "Squad Link";
-			const char* langs[3] = { "", "Deutsch", "English" };
-			s.rows = { { T("Sprache", "Language"), m_settings.language == 0 ? T("Automatisch", "Automatic") : langs[m_settings.language] },
+			s.rows = { { T("Sprache", "Language"), m_settings.language == 1 ? "Deutsch" : "English" },
 				{ T("Zeile auf dem Startbildschirm", "Line on the home screen"), m_settings.widget ? T("An", "On") : T("Aus", "Off") },
 				{ T("Nachricht, wenn jemand kampfunfähig ist", "Message when someone is down"), m_settings.notifyDown ? T("An", "On") : T("Aus", "Off") } };
 			s.sel = m_settingsSel;
@@ -790,7 +789,7 @@ namespace Squad
 			s.combat = anyCombat || m_combat;
 			s.combatLabel = T("IM KAMPF", "IN COMBAT");
 			s.idleLabel = "STAND-BY";
-			s.settingsLabel = T("Einstellungen", "Settings");
+			s.settingsLabel = T("Einstellungen", "Settings");  // a gear icon when the icon font has one
 			s.squadLabel = T("GANZER TRUPP", "WHOLE SQUAD");
 			for (const auto& it : SquadItems()) s.buttons.push_back({ it.label, it.enabled && active > 0, it.danger });
 			s.button = m_button;

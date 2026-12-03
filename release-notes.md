@@ -7,7 +7,7 @@ StarPhone Squad Link: dein Trupp auf dem StarPhone Pro Max.
 - Entlassen, Anheuern, Position halten und Folgen reparieren über die Terminal-Funktionen von The Gang's All Here, mit Rückfall auf das Spiel
 - Alle Befehle als Konsolenzeilen in StarPhoneSquadLink.ini, erweiterbar
 - Avatarbilder, Nachricht und Startbildschirm-Zeile bei kampfunfähigen Mitgliedern
-- Deutsch / English, Einstellungen direkt in der App
+- English / Deutsch (Englisch voreingestellt), Einstellungen direkt in der App (Zahnrad)
 - Layout passt sich auch fast quadratischen Handy-Bildschirmen an
 
 Installation: ZIP in den Starfield-Ordner entpacken oder mit MO2 / Vortex installieren.

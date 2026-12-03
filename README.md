@@ -6,7 +6,7 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
 - Alle aktiven Follower, getrennt nach **Constellation** und **Crew**, mit Zustand statt Zahlen:
   **NOMINAL** (grün, über 60 % Lebenspunkte), **CAUTION** (gelb, 30–60 %), **CRITICAL** (rot, unter 30 %),
   **DOWN** (kampfunfähig)
-- Kampfstatus für jeden Follower und für dich (oben rechts grün **STAND-BY** oder rot **IM KAMPF**)
+- Kampfstatus für jeden Follower und für dich (oben rechts grün **STAND-BY** oder rot **IM KAMPF** mit Warndreieck)
 - Darunter alle **verfügbaren** Mitglieder, die du schon angeheuert oder rekrutiert hast, mit Ort, auch auf
   Außenposten oder anderen Schiffen; für eine Mission
   festgelegte Begleiter erscheinen als **GESPERRT**
@@ -16,7 +16,7 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
 - Entlassen, Anheuern, Position halten und Folgen reparieren rufen dieselben Funktionen auf wie das TGAH-Terminal;
   ohne TGAH fällt die App auf das Folgen-System des Spiels zurück (Entlassen / Anheuern gibt es dann nicht)
 - Avatarbild pro Mitglied (optional), Nachricht und Zeile auf dem Startbildschirm, wenn jemand kampfunfähig ist
-- Deutsch / English
+- English / Deutsch (Englisch voreingestellt, umschaltbar in den Einstellungen)
 
 Die App ist ein eigenes SFSE-Plugin (`StarPhoneSquadLink.dll`) und nutzt die App-Schnittstelle des Handys
 ([`include/StarPhoneAPI.h`](include/StarPhoneAPI.h), aus dem [Repo der Mod](https://github.com/Stevenzsc/starfield-phone)).
@@ -39,12 +39,12 @@ installiere die ZIP mit MO2 / Vortex als Mod.
 |---|---|
 | Liste | ←→ wechselt zwischen Constellation und Crew, ↑↓ wählt, **Enter öffnet die Befehle** für das Mitglied |
 | Truppbefehle | ↑ über dem ersten Mitglied, ←→ wählt, Enter führt aus (*Alle entlassen* fragt vorher), ↓ zurück zur Liste |
-| Befehlsmenü | ↑↓ wählt, Enter führt aus, Rücktaste schließt. Der erste Eintrag schaltet zwischen *Position halten* und *Folgen* um |
+| Befehlsmenü | ↑↓ wählt, Enter führt aus, Rücktaste schließt. *Position halten* und *Folgen* stehen beide oben, der gerade passende zuerst |
 
 Die Liste aktualisiert sich jede Sekunde, solange die App offen ist. Bei weggestecktem Handy prüft sie alle drei
 Sekunden, ob jemand kampfunfähig ist (Nachricht und Zeile auf dem Startbildschirm, beides abschaltbar).
 
-**Einstellungen** (Knopf rechts neben den Truppbefehlen, oder *Einstellungen > App-Einstellungen* des Handys): Sprache, Zeile auf dem Startbildschirm,
+**Einstellungen** (Zahnrad rechts neben den Truppbefehlen, oder *Einstellungen > App-Einstellungen* des Handys): Sprache, Zeile auf dem Startbildschirm,
 Nachricht bei kampfunfähig.
 
 ## Befehle und The Gang's All Here: `StarPhoneSquadLink.ini`
