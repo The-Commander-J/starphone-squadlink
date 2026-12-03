@@ -43,6 +43,7 @@ namespace Squad
 		int                                              hotRow = -1;  // a row drawn red (combat)
 		std::vector<Button>                              actions;
 		std::string                                      hint;  // under the facts (e.g. how to set up the commands)
+		int                                              phase = 0;  // the heart monitor's movement (one step a redraw)
 	};
 
 	struct Menu

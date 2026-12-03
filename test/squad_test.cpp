@@ -167,7 +167,9 @@ namespace
 		CHECK(Config::Resolve(main[0], tgah) == "cqf 0A000883 \"Aurie:TGAH:Quest:CompanionsScript.SetMainCompanion\" 00005987");
 		CHECK(Config::Resolve(main[0], none) == "cgf \"Aurie:TGAH:Util.SetMCSam\"");
 		CHECK(Config::Resolve(c.Lines(Cmd::kDismiss, { 0x5987, "Sam Coe" })[0], none).empty());
-		CHECK(Config::Resolve(c.SquadLines(Cmd::kHold, { { 1, "A" }, { 2, "B" } })[0], none) == "cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"");
+		// squad commands run the member command for each (the game's "all followers" functions miss Vasco)
+		CHECK(c.SquadLines(Cmd::kHold, { { 1, "A" }, { 2, "B" } }).size() == 2);
+		CHECK(Config::Resolve(c.SquadLines(Cmd::kHold, { { 1, "A" }, { 2, "B" } })[1], none) == "cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" 00000002");
 		CHECK(c.SquadLines(Cmd::kRally, { { 1, "A" }, { 2, "B" } }) == (std::vector<std::string>{ "00000001.moveto player", "00000002.moveto player" }));
 		CHECK(c.Has(Cmd::kDismiss) && c.HasSquad(Cmd::kDismiss) && c.Has(Cmd::kHire) && c.Has(Cmd::kFix) && !c.HasSquad(Cmd::kAffinity));
 
@@ -308,10 +310,11 @@ namespace
 		Key(app, kLeft);  // Position halten
 		host.console.clear();
 		Key(app, kEnter);
-		CHECK(host.console.size() == 1 && host.console[0] == "cqf 0A000884 \"Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitAll\"");
+		CHECK(host.console.size() == 5 && host.console[0].find("TerminalSystemQuestScript.WaitFollower") != std::string::npos);
 		Key(app, kLeft);  // Folgen
+		host.console.clear();
 		Key(app, kEnter);
-		CHECK(host.console.back() == "cqf SQ_Followers \"SQ_FollowersScript.AllFollowersFollow\"");
+		CHECK(host.console.size() == 15 && host.console.back().find(".evp") != std::string::npos);  // 3 lines each
 		Key(app, kDown);
 		CHECK(app.FocusButton() == -1);
 

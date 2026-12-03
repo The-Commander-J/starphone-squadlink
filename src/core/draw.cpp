@@ -13,7 +13,7 @@ namespace Squad
 
 		// the size everything scales with: the shorter side, on a landscape screen at most as if it were 1332 wide (a
 		// nearly square screen keeps the proportions of 1332 x 737 and gets more room for the lists)
-		float Ref(int W, int H) { return W > H ? std::min(float(H), float(W) * 737.0f / 1066.0f) : float(std::min(W, H)); }
+		float Ref(int W, int H) { return W > H ? std::min(float(H), float(W) * 737.0f / 990.0f) : float(std::min(W, H)); }
 
 		// the frame every page shares: header with the four-colour stripe, key help at the bottom where the phone
 		// draws its own (8 % of its screen high, 1.5 % above the bottom; the phone's screen is ours plus its status bar)
@@ -165,6 +165,49 @@ namespace Squad
 			}
 		}
 
+		// a heart monitor: a moving ECG trace, calm and green on stand-by, faster and higher in combat, yellow when
+		// wounded, red and racing when critical, a flat line when down; grey and flat for members not in the squad
+		void Monitor(Canvas& c, int x, int y, int w, int h, const Detail& d, float s)
+		{
+			c.Fill(x, y, w, h, Rgb{ 14, 18, 24 });
+			c.Frame(x, y, w, h, 1, Rgb{ 42, 49, 60 });
+			for (int gx = x + int(24 * s); gx < x + w; gx += int(24 * s)) c.Fill(gx, y + 1, 1, h - 2, Rgb{ 24, 30, 38 });
+			for (int gy = y + int(24 * s); gy < y + h; gy += int(24 * s)) c.Fill(x + 1, gy, w - 2, 1, Rgb{ 24, 30, 38 });
+			const bool flat = !d.active || d.cond == Condition::kDown;
+			Rgb        col = !d.active ? kGrey : CondInk(d.cond);
+			if (d.active && d.cond == Condition::kNominal && d.combat) col = Rgb{ 243, 160, 62 };
+			// beats across the box and the spike height (0..1)
+			float beats = 2.5f, amp = 0.45f;
+			if (d.active) {
+				if (d.cond == Condition::kCaution) beats = 3.5f, amp = 0.6f;
+				if (d.cond == Condition::kCritical) beats = 5.0f, amp = 0.85f;
+				if (d.combat) beats += 1.5f, amp = std::min(0.95f, amp + 0.25f);
+			}
+			const float period = float(w) / beats;
+			const float shift = std::fmod(float(d.phase) * period * 0.37f, period);
+			const int   mid = y + h * 3 / 5, t = std::max(2, int(2.5f * s));
+			auto        wave = [&](float u) {  // u: 0..1 within one beat; returns -1..1 (up is positive)
+                if (flat) return 0.0f;
+                if (u > 0.08f && u < 0.16f) return 0.12f * std::sin((u - 0.08f) / 0.08f * 3.14159f);    // P
+                if (u > 0.22f && u < 0.25f) return -0.15f * (u - 0.22f) / 0.03f;                           // Q
+                if (u >= 0.25f && u < 0.29f) return -0.15f + 1.15f * (u - 0.25f) / 0.04f;                  // R up
+                if (u >= 0.29f && u < 0.33f) return 1.0f - 1.35f * (u - 0.29f) / 0.04f;                   // R down
+                if (u >= 0.33f && u < 0.36f) return -0.35f + 0.35f * (u - 0.33f) / 0.03f;                 // S
+                if (u > 0.45f && u < 0.62f) return 0.22f * std::sin((u - 0.45f) / 0.17f * 3.14159f);      // T
+                return 0.0f;
+			};
+			int lastY = -1;
+			for (int i = 0; i < w - 4; ++i) {
+				const float u = std::fmod(float(i) + shift, period) / period;
+				const int   py = mid - int(wave(u) * amp * float(h) * 0.55f);
+				const int   y0 = lastY < 0 ? py : std::min(lastY, py), y1 = lastY < 0 ? py : std::max(lastY, py);
+				// brighter towards the newest part (the right)
+				const float a = 0.35f + 0.65f * float(i) / float(w);
+				c.Fill(x + 2 + i, y0 - t / 2, 1, y1 - y0 + t, col, a);
+				lastY = py;
+			}
+		}
+
 		// a warning triangle (filled, with "!") of height h, its top at y
 		void Warning(Canvas& c, int cx, int y, int h, Rgb a_fill, Rgb a_mark)
 		{
@@ -262,7 +305,7 @@ namespace Squad
 		y += bh + int(18 * s);
 
 		// tabs
-		const int listW = g.wide ? int(float(W) * 0.36f) : W - 2 * g.pad;
+		const int listW = g.wide ? int(float(W) * 0.38f) : W - 2 * g.pad;
 		{
 			const int n = std::max(1, int(v.tabs.size())), tw = listW / n;
 			for (int i = 0; i < int(v.tabs.size()); ++i) {
@@ -334,42 +377,57 @@ namespace Squad
 			c.Fill(px, py, pw, ph, kPanelBg);
 			const Rgb edge = d.active ? (d.cond == Condition::kCritical || d.cond == Condition::kDown ? kRed : kBlue) : kAvail;
 			c.Fill(px, py, std::max(3, int(4 * s)), ph, edge);
+			// the avatar top left, the name and a heart monitor right of it, the facts under it
 			int aw = 0, ah = 0;
 			AvatarSize(W, H, aw, ah);
+			const int rowsH = (d.condLabel.empty() ? 0 : int(66 * s)) + int(d.rows.size()) * int(32 * s) + int(24 * s);
+			if (int(16 * s) + ah + rowsH > ph) {  // a low panel: a smaller avatar
+				const int fit = std::max(int(80 * s), ph - rowsH - int(16 * s));
+				aw = aw * fit / ah, ah = fit;
+			}
 			const int ax = px + int(24 * s), ay = py + int(16 * s);
 			if (!d.avatar.Empty()) c.Cover(d.avatar, ax, ay, aw, ah);
 			else {
 				c.VGradient(ax, ay, aw, ah, Rgb{ 42, 51, 64 }, Rgb{ 21, 26, 33 });
-				c.TextCentered(ax + aw / 2, ay + ah / 2 - int(36 * s), d.initials, 60.0f * s, Rgb{ 93, 103, 117 });
+				c.TextCentered(ax + aw / 2, ay + ah / 2 - int(ah / 6), d.initials, float(ah) * 0.27f, Rgb{ 93, 103, 117 });
 			}
 			const bool hot = d.active && d.combat;
 			c.Frame(ax, ay, aw, ah, hot ? 2 : 1, hot ? CondColor(d.cond) : Rgb{ 58, 67, 80 });
 
-			const int tx = ax + aw + int(26 * s), tw = px + pw - tx - int(20 * s);
-			int       ty = ay + int(4 * s);
-			c.Text(tx, ty, c.Fit(d.name, 27.0f * s, tw), 27.0f * s, kInk);
-			ty += int(38 * s);
-			c.Text(tx, ty, c.Fit(d.sub, 16.0f * s, tw), 16.0f * s, kDim);
+			const int tx = ax + aw + int(22 * s), tw = px + pw - tx - int(20 * s);
+			int       ty = ay;
+			c.Text(tx, ty, c.Fit(d.name, 28.0f * s, tw), 28.0f * s, kInk);
+			ty += int(40 * s);
+			c.Text(tx, ty, c.Fit(d.sub, 17.0f * s, tw), 17.0f * s, kDim);
 			ty += int(32 * s);
-			const int lw = std::min(int(124 * s), tw * 2 / 5);
+			if (tw > int(60 * s) && ay + ah - ty > int(50 * s)) Monitor(c, tx, ty, tw, ay + ah - ty, d, s);
+
+			// the facts across the panel
+			const int fx = ax, fw = px + pw - fx - int(20 * s);
+			ty = ay + ah + int(20 * s);
+			const float lf = 17.0f * s, vf = 20.0f * s;
+			int         lw = 0;
+			for (const auto& [label, value] : d.rows) lw = std::max(lw, c.TextWidth(label, lf));
+			if (!d.condLabel.empty()) lw = std::max(lw, c.TextWidth(d.condLabel, lf));
+			lw = std::min(lw + int(24 * s), fw / 2);
 			if (!d.condLabel.empty()) {
-				c.Text(tx, ty + int(2 * s), d.condLabel, 16.0f * s, kDim);
-				Chip(c, tx + lw + ChipWidth(c, d.chip, 13.5f * s), ty - int(2 * s), d.chip, d.cond, d.active, false, 13.5f * s);
+				c.Text(fx, ty + int(3 * s), c.Fit(d.condLabel, lf, lw - int(6 * s)), lf, kDim);
+				const int cw = Chip(c, fx + lw + ChipWidth(c, d.chip, 15.0f * s), ty, d.chip, d.cond, d.active, false, 15.0f * s);
 				if (d.active && d.health >= 0) {
-					const int segs = 8, sw = std::max(4, std::min(int(26 * s), (tw - lw) / segs - int(3 * s))), sh = int(9 * s), sy = ty + int(22 * s);
+					const int segs = 10, sx = fx + lw + cw + int(16 * s), avail = fx + fw - sx;
+					const int sw = std::max(4, std::min(int(26 * s), avail / segs - int(3 * s))), sh = int(12 * s), sy = ty + int(8 * s);
 					const int on = d.cond == Condition::kDown ? 0 : std::clamp(int(std::ceil(d.health * float(segs) - 0.01f)), 1, segs);
-					for (int k = 0; k < segs; ++k) c.Fill(tx + lw + k * (sw + int(3 * s)), sy, sw, sh, k < on ? CondColor(d.cond) : Rgb{ 42, 49, 60 });
-					ty += int(16 * s);
+					for (int k = 0; k < segs; ++k) c.Fill(sx + k * (sw + int(3 * s)), sy, sw, sh, k < on ? CondColor(d.cond) : Rgb{ 42, 49, 60 });
 				}
-				ty += int(34 * s);
+				ty += int(42 * s);
 			}
 			for (int k = 0; k < int(d.rows.size()); ++k) {
 				const auto& [label, value] = d.rows[std::size_t(k)];
-				c.Text(tx, ty + int(2 * s), c.Fit(label, 16.0f * s, lw - int(6 * s)), 16.0f * s, kDim);
-				c.Text(tx + lw, ty, c.Fit(value, 18.0f * s, tw - lw), 18.0f * s, k == d.hotRow ? kRedInk : kInk);
-				ty += int(30 * s);
+				c.Text(fx, ty + int(3 * s), c.Fit(label, lf, lw - int(6 * s)), lf, kDim);
+				c.Text(fx + lw, ty, c.Fit(value, vf, fw - lw), vf, k == d.hotRow ? kRedInk : kInk);
+				ty += int(32 * s);
 			}
-			if (!d.hint.empty()) Para(c, tx, std::max(ty + int(8 * s), ay + ah + int(14 * s)), px + pw - tx - int(20 * s), d.hint, 16.0f * s, kDim, 3);
+			if (!d.hint.empty()) Para(c, fx, ty + int(8 * s), fw, d.hint, 16.0f * s, kDim, 3);
 			// the menu over the panel
 			if (v.menu.open) {
 				c.Fill(px, py, pw, ph, Rgb{ 0, 0, 0 }, 0.55f);

@@ -855,6 +855,7 @@ namespace Squad
 			if (const Member* m = Selected()) {
 				Detail& d = s.detail;
 				d.show = true;
+				d.phase = m_ticks;
 				d.name = m->name;
 				d.initials = Initials(m->name);
 				int aw = 0, ah = 0;

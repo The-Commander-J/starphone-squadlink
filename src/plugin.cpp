@@ -168,11 +168,11 @@ namespace
 		if (!tried) {
 			tried = true;
 			if (auto* f = RE::TESForm::LookupByID<RE::TESFaction>(0x00014312)) out.push_back(f);
-			for (const char* edid : { "CurrentCrewFaction", "AvailableCrewFaction", "PotentialCrewFaction" })
+			for (const char* edid : { "CurrentCrewFaction", "AvailableCrewFaction", "PotentialCrewFaction", "CurrentFollowerFaction", "PotentialFollowerFaction" })
 				if (auto* f = RE::TESForm::LookupByEditorID<RE::TESFaction>(edid); f && std::find(out.begin(), out.end(), f) == out.end())
 					out.push_back(f);
 			REX::INFO("crew factions: {}", out.size());
-			for (auto* f : out) REX::INFO("  faction {:08X}", f->GetFormID());
+			for (auto* f : out) REX::INFO("  faction {:08X} '{}'", f->GetFormID(), f->GetFormEditorID() ? f->GetFormEditorID() : "");
 		}
 		return out;
 	}
@@ -217,10 +217,27 @@ namespace
 		std::vector<RE::Actor*> actors;
 		for (const auto id : ids)
 			if (auto* a = RE::TESForm::LookupByID<RE::Actor>(id)) actors.push_back(a);
+		// a check in the log (after each pass over all forms) for the members people miss most
+		static std::size_t checked = 0;
+		const bool         check = checked != ids.size();
+		checked = ids.size();
 		for (auto* a : actors) {
 			if (a == player || a->IsDeleted()) continue;
-			bool in = false;
-			for (auto* f : factions) in = in || a->IsInFaction(f);
+			bool        in = false;
+			std::string which;
+			for (auto* f : factions) {
+				const bool m = a->IsInFaction(f);
+				in = in || m;
+				which += m ? "1" : "0";
+			}
+			if (check) {
+				const char* n = a->GetDisplayFullName();
+				const std::string_view name = n ? n : "";
+				for (const char* watch : { "Andreja", "Sarah Morgan", "Sam Coe", "Barrett", "Vasco", "Lyria" })
+					if (name.find(watch) != std::string_view::npos)
+						REX::INFO("roster check: {:08X} '{}' factions {} teammate {} dead {}", a->GetFormID(), name, which,
+							a->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate), a->IsDead());
+			}
 			if (!in) continue;
 			Squad::CrewInfo c;
 			c.id = a->GetFormID();

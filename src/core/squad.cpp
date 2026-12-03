@@ -96,7 +96,7 @@ namespace Squad
 			   ";   sonst das Folgen-System des Spiels (Quest SQ_Followers).\n"
 			   "\n"
 			   "[general]\n"
-			   "version = 5\n"
+			   "version = 6\n"
 			   "\n"
 			   "[constellation]\n"
 			   "names = Sarah Morgan; Sam Coe; Barrett; Andreja; Vasco\n"
@@ -115,10 +115,11 @@ namespace Squad
 			   "dismiss = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.DismissFollower\" {id}\n"
 			   "hire = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.TeleportFollower\" {id}\n"
 			   "affinity =\n"
-			   "follow_all = cqf SQ_Followers \"SQ_FollowersScript.AllFollowersFollow\"\n"
-			   "hold_all = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitAll\" || cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"\n"
+			   "; leer: der Einzelbefehl fuer jedes Mitglied (so erreichen sie auch Vasco und andere ausserhalb des Folgen-Systems)\n"
+			   "follow_all =\n"
+			   "hold_all =\n"
 			   "rally_all =\n"
-			   "dismiss_all = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.DismissAll\"\n"
+			   "dismiss_all =\n"
 			   "affinity_all =\n";
 	}
 

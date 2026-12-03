@@ -6,6 +6,7 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
 - Alle aktiven Follower, getrennt nach **Constellation** und **Crew**, mit Zustand statt Zahlen:
   **NOMINAL** (grün, über 60 % Lebenspunkte), **CAUTION** (gelb, 30–60 %), **CRITICAL** (rot, unter 30 %),
   **DOWN** (kampfunfähig)
+- Herzmonitor (EKG) neben dem Avatar: ruhig und grün in Bereitschaft, schneller und höher im Kampf, gelb verwundet, rot kritisch, Nulllinie bei kampfunfähig
 - Kampfstatus für jeden Follower und für dich (oben rechts grün **STAND-BY** oder rot **IM KAMPF** mit Warndreieck)
 - Darunter alle **verfügbaren** Mitglieder, die du schon angeheuert oder rekrutiert hast, mit Ort, auch auf
   Außenposten oder anderen Schiffen; für eine Mission
@@ -66,9 +67,10 @@ fix = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuest
 dismiss = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.DismissFollower" {id}
 hire = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.TeleportFollower" {id}
 main = cqf {quest:TGAH_Companions} "Aurie:TGAH:Quest:CompanionsScript.SetMainCompanion" {id} || cgf "Aurie:TGAH:Util.SetMC{first}"
-follow_all = cqf SQ_Followers "SQ_FollowersScript.AllFollowersFollow"
-hold_all = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitAll" || cqf SQ_Followers "SQ_FollowersScript.AllFollowersWait"
-dismiss_all = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.DismissAll"
+; leer: der Einzelbefehl für jedes Mitglied (erreicht auch Vasco)
+follow_all =
+hold_all =
+dismiss_all =
 ```
 
 `{quest:EDITOR_ID}` setzt die Form-ID einer Quest ein, `{global:EDITOR_ID}` den Wert einer globalen Variable; findet die App sie nicht (TGAH fehlt), gilt die nächste

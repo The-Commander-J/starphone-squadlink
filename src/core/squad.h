@@ -48,7 +48,7 @@ namespace Squad
 	const char* CmdKey(Cmd a_cmd);  // "follow", "hold", ...
 
 	// StarPhoneSquadLink.ini (next to the DLL): which names count as Constellation, the commands, the locked-in value
-	inline constexpr int kConfigVersion = 5;  // 2: follow / hold / main set up; 3: the functions of The Gang's All Here; 4: Vasco is Constellation; 5: follow also sets FollowerState
+	inline constexpr int kConfigVersion = 6;  // 2: follow / hold / main set up; 3: the functions of The Gang's All Here; 4: Vasco is Constellation; 5: follow also sets FollowerState; 6: squad commands per member
 
 	struct Config
 	{

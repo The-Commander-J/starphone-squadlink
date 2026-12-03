@@ -1,6 +1,7 @@
 StarPhone Squad Link: dein Trupp auf dem StarPhone Pro Max.
 
 - Aktive Follower nach Constellation und Crew, Zustand NOMINAL / CAUTION / CRITICAL / DOWN statt Lebenspunkten
+- Herzmonitor neben dem Avatar, der sich nach Zustand und Kampf richtet
 - Kampfstatus für jeden Follower und für dich (STAND-BY / IM KAMPF)
 - Verfügbare Mitglieder (angeheuert oder rekrutiert, auch auf Außenposten) mit Ort, für Missionen festgelegte als GESPERRT
 - Truppbefehle (Folgen, Position halten, Sammeln, Alle entlassen) und Einzelbefehle direkt aus der Liste (Position halten / Folgen, Zu mir holen, Inventar, Als Hauptbegleiter, Folgen reparieren, Entlassen; für Verfügbare: Holen & anheuern)
