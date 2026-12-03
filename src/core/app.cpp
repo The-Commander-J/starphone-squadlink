@@ -880,7 +880,7 @@ namespace Squad
 					if (m->distance >= 0) d.rows.push_back({ T("Entfernung", "Distance"), Meters(m->distance) });
 					else d.rows.push_back({ T("Ort", "Place"), m->where.empty() ? T("Nicht in der Nähe", "Not nearby") : m->where });
 					if (m->combat) d.hotRow = int(d.rows.size());
-					d.rows.push_back({ "Status", m->combat ? T("Im Kampf", "In combat") : T("Nicht im Kampf", "Not in combat") });
+					d.rows.push_back({ "Status", m->combat ? T("Im Kampf", "In combat") : T("In Bereitschaft", "Standing by") });
 				} else {
 					d.sub = group + kDot + T("nicht im Trupp", "not in the squad");
 					d.condLabel = "Status";
