@@ -96,7 +96,7 @@ namespace Squad
 			   ";   sonst das Folgen-System des Spiels (Quest SQ_Followers).\n"
 			   "\n"
 			   "[general]\n"
-			   "version = 4\n"
+			   "version = 5\n"
 			   "\n"
 			   "[constellation]\n"
 			   "names = Sarah Morgan; Sam Coe; Barrett; Andreja; Vasco\n"
@@ -108,7 +108,7 @@ namespace Squad
 			   "[commands]\n"
 			   "rally = {id}.moveto player\n"
 			   "inventory = {id}.openactorcontainer 1\n"
-			   "follow = cqf SQ_Followers \"SQ_FollowersScript.CommandFollow\" {id}\n"
+			   "follow = cqf SQ_Followers \"SQ_FollowersScript.CommandFollow\" {id} | {id}.setav FollowerState {global:iFollower_Com_Follow} || {id}.evp | {id}.evp\n"
 			   "hold = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitFollower\" {id} || cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" {id}\n"
 			   "main = cqf {quest:TGAH_Companions} \"Aurie:TGAH:Quest:CompanionsScript.SetMainCompanion\" {id} || cgf \"Aurie:TGAH:Util.SetMC{first}\"\n"
 			   "fix = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.TryStopFollowingFix\" {id}\n"
@@ -182,7 +182,8 @@ namespace Squad
 		}
 	}
 
-	std::string Config::Resolve(const std::string& a_line, const std::function<bool(const std::string&, uint32_t&)>& a_lookup)
+	std::string Config::Resolve(const std::string& a_line, const std::function<bool(const std::string&, uint32_t&)>& a_lookup,
+		const std::function<bool(const std::string&, float&)>& a_global)
 	{
 		for (std::size_t s = 0; s <= a_line.size();) {
 			std::size_t e = a_line.find(" || ", s);
@@ -195,6 +196,16 @@ namespace Squad
 				uint32_t          id = 0;
 				if (q == std::string::npos || !a_lookup(alt.substr(p + 7, q - p - 7), id) || !id) ok = false;
 				else alt.replace(p, q - p + 1, Hex8(id));
+			}
+			for (std::size_t p; ok && (p = alt.find("{global:")) != std::string::npos;) {
+				const std::size_t q = alt.find('}', p);
+				float             v = 0;
+				if (q == std::string::npos || !a_global || !a_global(alt.substr(p + 8, q - p - 8), v)) ok = false;
+				else {
+					char buf[32];
+					std::snprintf(buf, sizeof(buf), "%g", double(v));
+					alt.replace(p, q - p + 1, buf);
+				}
 			}
 			if (ok) return alt;
 		}

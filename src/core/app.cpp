@@ -397,7 +397,9 @@ namespace Squad
 	{
 		std::vector<std::string> ready;
 		for (const auto& l : a_lines) {
-			std::string r = Config::Resolve(l, [this](const std::string& a_edid, uint32_t& a_id) { return m_host.FormId(a_edid, a_id); });
+			std::string r = Config::Resolve(
+				l, [this](const std::string& a_edid, uint32_t& a_id) { return m_host.FormId(a_edid, a_id); },
+				[this](const std::string& a_edid, float& a_v) { return m_host.GlobalValue(a_edid, a_v); });
 			if (r.empty()) {
 				m_host.Log("cannot run (a quest is missing): " + l);
 				m_host.Sound("back");

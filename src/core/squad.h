@@ -48,7 +48,7 @@ namespace Squad
 	const char* CmdKey(Cmd a_cmd);  // "follow", "hold", ...
 
 	// StarPhoneSquadLink.ini (next to the DLL): which names count as Constellation, the commands, the locked-in value
-	inline constexpr int kConfigVersion = 4;  // 2: follow / hold / main set up; 3: the functions of The Gang's All Here; 4: Vasco is Constellation
+	inline constexpr int kConfigVersion = 5;  // 2: follow / hold / main set up; 3: the functions of The Gang's All Here; 4: Vasco is Constellation; 5: follow also sets FollowerState
 
 	struct Config
 	{
@@ -75,7 +75,10 @@ namespace Squad
 		bool                     Has(Cmd a_cmd) const;
 		// a line from Lines / SquadLines ready for the console: alternatives separated by " || ", the first whose
 		// {quest:EditorID} forms all exist wins (a_lookup gives a form id for an editor id). Empty: none can run.
-		static std::string Resolve(const std::string& a_line, const std::function<bool(const std::string&, uint32_t&)>& a_lookup);
+		// {quest:EDID} -> the quest's form id, {global:EDID} -> the global's value; " || " alternatives: the first that
+		// resolves ("" if none does)
+		static std::string Resolve(const std::string& a_line, const std::function<bool(const std::string&, uint32_t&)>& a_lookup,
+			const std::function<bool(const std::string&, float&)>& a_global = nullptr);
 		bool                     HasSquad(Cmd a_cmd) const;
 	};
 }

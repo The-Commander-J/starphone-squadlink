@@ -59,7 +59,7 @@ Konsolenzeile: `{id}` steht für die Referenz-ID des Mitglieds, `{name}` für de
 rally = {id}.moveto player
 inventory = {id}.openactorcontainer 1
 ; Folgen: das Folgen-System des Spiels (Quest SQ_Followers), das auch TGAH nutzt
-follow = cqf SQ_Followers "SQ_FollowersScript.CommandFollow" {id}
+follow = cqf SQ_Followers "SQ_FollowersScript.CommandFollow" {id} | {id}.setav FollowerState {global:iFollower_Com_Follow} || {id}.evp | {id}.evp
 ; die Terminal-Funktionen von TGAH, mit Rückfall auf das Spiel ( || )
 hold = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitFollower" {id} || cqf SQ_Followers "SQ_FollowersScript.CommandWait" {id}
 fix = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.TryStopFollowingFix" {id}
@@ -71,7 +71,7 @@ hold_all = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystem
 dismiss_all = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.DismissAll"
 ```
 
-`{quest:EDITOR_ID}` setzt die Form-ID einer Quest ein; findet die App sie nicht (TGAH fehlt), gilt die nächste
+`{quest:EDITOR_ID}` setzt die Form-ID einer Quest ein, `{global:EDITOR_ID}` den Wert einer globalen Variable; findet die App sie nicht (TGAH fehlt), gilt die nächste
 Alternative hinter ` || `, sonst meldet die App *Befehl nicht möglich*. Das SFSE-Log (`StarPhoneSquadLink.log`) zeigt
 für jede gesuchte Quest eine Zeile `form '…'`. `..._all` ist der Befehl für den ganzen Trupp; leer = der Einzelbefehl
 für jedes Mitglied. Mehrere Zeilen für einen Befehl mit ` | ` trennen, Kommentare in eigene Zeilen (mit `;` am

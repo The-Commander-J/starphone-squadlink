@@ -13,7 +13,7 @@ namespace Squad
 
 		// the size everything scales with: the shorter side, on a landscape screen at most as if it were 1332 wide (a
 		// nearly square screen keeps the proportions of 1332 x 737 and gets more room for the lists)
-		float Ref(int W, int H) { return W > H ? std::min(float(H), float(W) * 737.0f / 1332.0f) : float(std::min(W, H)); }
+		float Ref(int W, int H) { return W > H ? std::min(float(H), float(W) * 737.0f / 1066.0f) : float(std::min(W, H)); }
 
 		// the frame every page shares: header with the four-colour stripe, key help at the bottom where the phone
 		// draws its own (8 % of its screen high, 1.5 % above the bottom; the phone's screen is ours plus its status bar)
@@ -231,9 +231,9 @@ namespace Squad
 		{
 			int x = g.pad;
 			if (!v.squadLabel.empty() && g.wide) {
-				const auto lines = c.Wrap(v.squadLabel, 13.0f * s, int(100 * s), 2);
+				const auto lines = c.Wrap(v.squadLabel, 15.0f * s, int(100 * s), 2);
 				int        ly = y + bh / 2 - int(lines.size()) * int(8 * s);
-				for (const auto& l : lines) c.Text(x, ly, l, 13.0f * s, kDim), ly += int(16 * s);
+				for (const auto& l : lines) c.Text(x, ly, l, 15.0f * s, kDim), ly += int(16 * s);
 				x += int(110 * s);
 			}
 			// the settings button at the right end
@@ -297,8 +297,8 @@ namespace Squad
 			const int  top = areaTop + ry[i] - off;
 			if (top > areaBottom || top + rowH < areaTop) continue;
 			if (r.heading) {
-				c.Text(g.pad, top + int(8 * s), r.name, 13.0f * s, kDim);
-				if (!r.count.empty()) c.Text(g.pad + listW - c.TextWidth(r.count, 13.0f * s), top + int(8 * s), r.count, 13.0f * s, kDim);
+				c.Text(g.pad, top + int(8 * s), r.name, 15.0f * s, kDim);
+				if (!r.count.empty()) c.Text(g.pad + listW - c.TextWidth(r.count, 15.0f * s), top + int(8 * s), r.count, 15.0f * s, kDim);
 				continue;
 			}
 			const bool sel = int(i) == v.sel;
@@ -310,11 +310,11 @@ namespace Squad
 			}
 			const Rgb bar = r.active ? CondColor(r.cond) : kGrey;
 			c.Fill(g.pad, top, int(7 * s), rowH, bar, r.active ? 1.0f : 0.8f);
-			const float nf = 21.0f * s, sf = 14.0f * s;
+			const float nf = 21.0f * s, sf = 16.0f * s;
 			const Rgb   nameInk = r.active ? kInk : r.locked ? Rgb{ 110, 118, 128 } : Rgb{ 190, 196, 204 };
 			const int   chipR = g.pad + listW - int(12 * s);
 			int         right = chipR;
-			if (!r.chip.empty()) right -= Chip(c, chipR, top + int(16 * s), r.chip, r.cond, r.active, r.locked, 13.0f * s) + int(10 * s);
+			if (!r.chip.empty()) right -= Chip(c, chipR, top + int(16 * s), r.chip, r.cond, r.active, r.locked, 15.0f * s) + int(10 * s);
 			if (r.combat) {
 				Swords(c, right - int(10 * s), top + rowH / 2, int(7 * s), kRedInk);
 				right -= int(28 * s);
@@ -349,12 +349,12 @@ namespace Squad
 			int       ty = ay + int(4 * s);
 			c.Text(tx, ty, c.Fit(d.name, 27.0f * s, tw), 27.0f * s, kInk);
 			ty += int(38 * s);
-			c.Text(tx, ty, c.Fit(d.sub, 14.0f * s, tw), 14.0f * s, kDim);
+			c.Text(tx, ty, c.Fit(d.sub, 16.0f * s, tw), 16.0f * s, kDim);
 			ty += int(32 * s);
 			const int lw = std::min(int(124 * s), tw * 2 / 5);
 			if (!d.condLabel.empty()) {
-				c.Text(tx, ty + int(2 * s), d.condLabel, 14.0f * s, kDim);
-				Chip(c, tx + lw + ChipWidth(c, d.chip, 12.0f * s), ty - int(2 * s), d.chip, d.cond, d.active, false, 12.0f * s);
+				c.Text(tx, ty + int(2 * s), d.condLabel, 16.0f * s, kDim);
+				Chip(c, tx + lw + ChipWidth(c, d.chip, 13.5f * s), ty - int(2 * s), d.chip, d.cond, d.active, false, 13.5f * s);
 				if (d.active && d.health >= 0) {
 					const int segs = 8, sw = std::max(4, std::min(int(26 * s), (tw - lw) / segs - int(3 * s))), sh = int(9 * s), sy = ty + int(22 * s);
 					const int on = d.cond == Condition::kDown ? 0 : std::clamp(int(std::ceil(d.health * float(segs) - 0.01f)), 1, segs);
@@ -365,11 +365,11 @@ namespace Squad
 			}
 			for (int k = 0; k < int(d.rows.size()); ++k) {
 				const auto& [label, value] = d.rows[std::size_t(k)];
-				c.Text(tx, ty + int(2 * s), c.Fit(label, 14.0f * s, lw - int(6 * s)), 14.0f * s, kDim);
+				c.Text(tx, ty + int(2 * s), c.Fit(label, 16.0f * s, lw - int(6 * s)), 16.0f * s, kDim);
 				c.Text(tx + lw, ty, c.Fit(value, 18.0f * s, tw - lw), 18.0f * s, k == d.hotRow ? kRedInk : kInk);
 				ty += int(30 * s);
 			}
-			if (!d.hint.empty()) Para(c, tx, std::max(ty + int(8 * s), ay + ah + int(14 * s)), px + pw - tx - int(20 * s), d.hint, 14.0f * s, kDim, 3);
+			if (!d.hint.empty()) Para(c, tx, std::max(ty + int(8 * s), ay + ah + int(14 * s)), px + pw - tx - int(20 * s), d.hint, 16.0f * s, kDim, 3);
 			// the menu over the panel
 			if (v.menu.open) {
 				c.Fill(px, py, pw, ph, Rgb{ 0, 0, 0 }, 0.55f);
@@ -381,7 +381,7 @@ namespace Squad
 				my = std::clamp(my, py, std::max(py, areaBottom - mh));
 				c.Fill(mx, my, mw, mh, Rgb{ 27, 33, 43 });
 				c.Frame(mx, my, mw, mh, 2, kInk);
-				c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 13.0f * s, mw - int(36 * s)), 13.0f * s, kDim);
+				c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 15.0f * s, mw - int(36 * s)), 15.0f * s, kDim);
 				int iy = my + int(36 * s);
 				for (int k = 0; k < int(v.menu.items.size()); ++k) {
 					const Button& b = v.menu.items[std::size_t(k)];
@@ -402,7 +402,7 @@ namespace Squad
 			c.Fill(0, 0, W, H, Rgb{ 0, 0, 0 }, 0.55f);
 			c.Fill(mx, my, mw, mh, Rgb{ 27, 33, 43 });
 			c.Frame(mx, my, mw, mh, 2, kInk);
-			c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 14.0f * s, mw - int(36 * s)), 14.0f * s, kDim);
+			c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 16.0f * s, mw - int(36 * s)), 16.0f * s, kDim);
 			int iy = my + int(40 * s);
 			for (int k = 0; k < int(v.menu.items.size()); ++k) {
 				const Button& b = v.menu.items[std::size_t(k)];

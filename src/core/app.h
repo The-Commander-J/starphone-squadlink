@@ -55,6 +55,7 @@ namespace Squad
 		virtual void Roster(std::vector<CrewInfo>& a_out) { a_out.clear(); }
 		virtual void Console(const std::string& a_line) = 0;
 		virtual bool FormId(const std::string& a_editorId, uint32_t& a_id) = 0;  // a form by its editor id (quests)
+		virtual bool GlobalValue(const std::string&, float&) { return false; }   // a global variable by its editor id
 		virtual void SetTimer(const std::string& a_tag, uint32_t a_ms, bool a_repeat) = 0;  // 0 ms stops it
 		virtual void SetWidget(const std::string& a_text) = 0;
 		virtual void Notify(const std::string& a_title, const std::string& a_text) = 0;

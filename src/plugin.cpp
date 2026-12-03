@@ -341,6 +341,14 @@ namespace
 			return a_id != 0;
 		}
 
+		bool GlobalValue(const std::string& a_editorId, float& a_v) override
+		{
+			auto* g = RE::TESForm::LookupByEditorID<RE::TESGlobal>(a_editorId.c_str());
+			if (g) a_v = g->GetValue();
+			REX::INFO("global '{}': {}", a_editorId, g ? std::to_string(a_v) : std::string("not found"));
+			return g != nullptr;
+		}
+
 		void SetTimer(const std::string& a_tag, uint32_t a_ms, bool a_repeat) override { g_api->SetTimer(g_app, a_tag.c_str(), a_ms, a_repeat ? 1 : 0); }
 
 		void SetWidget(const std::string& a_text) override
