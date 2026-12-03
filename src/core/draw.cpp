@@ -135,7 +135,7 @@ namespace Squad
 			}
 		}
 
-		int ChipWidth(Canvas& c, const std::string& a_text, float f) { return std::max(c.TextWidth(a_text, f) + int(f * 1.2f), int(f * 6.6f)); }
+		int ChipWidth(Canvas& c, const std::string& a_text, float f) { return std::max(c.TextWidth(a_text, f) + int(f * 1.2f), int(f * 5.6f)); }
 
 		// a status chip: frame and text in the colour, DOWN filled red; returns its width
 		int Chip(Canvas& c, int a_right, int y, const std::string& a_text, Condition a_cond, bool a_active, bool a_locked, float f)
@@ -198,14 +198,14 @@ namespace Squad
 			// Every member has a heart of their own (from the id): rate, height and the shape of the waves differ.
 			auto  hash = [](uint32_t x, uint32_t k) { x ^= k * 0x9E3779B9u; x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16; return float(x & 0xFFFF) / 65535.0f; };
 			const uint32_t id = d.seed;
-			float bpm = 60 + 14 * hash(id, 1), amp = 0.4f + 0.12f * hash(id, 2);
+			float bpm = 56 + 26 * hash(id, 1), amp = 0.3f + 0.3f * hash(id, 2);
 			if (d.active) {
 				if (d.cond == Condition::kCaution) bpm += 24, amp += 0.15f;
 				if (d.cond == Condition::kCritical) bpm += 60, amp += 0.38f;
 				if (d.combat) bpm += 26 + 10 * hash(id, 3), amp += 0.22f;
 			}
 			amp = std::min(0.95f, amp);
-			const float pH = 0.08f + 0.1f * hash(id, 4), tH = 0.15f + 0.15f * hash(id, 5), qrs = 0.8f + 0.5f * hash(id, 6), sD = 0.25f + 0.2f * hash(id, 7);
+			const float pH = 0.05f + 0.2f * hash(id, 4), tH = (hash(id, 9) < 0.2f ? -1.0f : 1.0f) * (0.1f + 0.3f * hash(id, 5)), qrs = 0.6f + 0.9f * hash(id, 6), sD = 0.1f + 0.45f * hash(id, 7);
 			const float beats = bpm / 60.0f * 3.0f;
 			const float period = float(w) / beats;
 			const float shift = std::fmod(float(d.phase) * float(w) / 30.0f + hash(id, 8) * period, period);
@@ -230,6 +230,29 @@ namespace Squad
 				const float a = 0.35f + 0.65f * float(i) / float(w);
 				c.Fill(x + 2 + i, y0 - t / 2, 1, y1 - y0 + t, col, a);
 				lastY = py;
+			}
+			// a heart that beats with the trace and the rate (it wavers a little), top left
+			if (h > int(40 * s)) {
+				const float f = 17.0f * s;
+				const float since = std::fmod(float(w - 4) + shift - period * 0.25f, period) / period;  // 0 just after a beat
+				const int   r = int((flat ? 5.0f : since < 0.12f ? 7.5f : 6.0f) * s);
+				const int   hx = x + int(10 * s) + r, hy = y + int(10 * s) + r;
+				// two circles and a triangle
+				const float rr = float(r);
+				for (int yy = -r; yy <= int(rr * 1.2f); ++yy)
+					for (int xx = -r - 1; xx <= r + 1; ++xx) {
+						const float fx = float(xx), fy = float(yy), cr = rr * 0.56f;
+						const bool  left = (fx + rr * 0.5f) * (fx + rr * 0.5f) + (fy + rr * 0.1f) * (fy + rr * 0.1f) <= cr * cr;
+						const bool  right = (fx - rr * 0.5f) * (fx - rr * 0.5f) + (fy + rr * 0.1f) * (fy + rr * 0.1f) <= cr * cr;
+						const bool  tri = fy >= 0 && fy <= rr * 1.15f && std::abs(fx) <= rr * 1.04f * (1.0f - fy / (rr * 1.15f));
+						if (left || right || tri) c.Fill(hx + xx, hy + yy, 1, 1, col);
+					}
+				std::string num = "--";
+				if (!flat) {
+					const int shown = int(std::lround(bpm + 3.0f * std::sin(float(d.phase) * 0.07f + hash(id, 10) * 6.0f)));
+					num = std::to_string(shown);
+				}
+				c.Text(hx + r + int(10 * s), y + int(6 * s), num + (flat ? "" : " BPM"), f, col);
 			}
 		}
 
@@ -326,7 +349,7 @@ namespace Squad
 		y += bh + int(18 * s);
 
 		// tabs
-		const int listW = g.wide ? int(float(W) * (W < 900 ? 0.45f : 0.38f)) : W - 2 * g.pad;
+		const int listW = g.wide ? int(float(W) * (W < 900 ? 0.42f : 0.36f)) : W - 2 * g.pad;
 		{
 			const int n = std::max(1, int(v.tabs.size())), tw = listW / n;
 			for (int i = 0; i < int(v.tabs.size()); ++i) {
@@ -378,7 +401,7 @@ namespace Squad
 			const Rgb   nameInk = r.active ? kInk : r.locked ? Rgb{ 110, 118, 128 } : Rgb{ 190, 196, 204 };
 			const int   chipR = g.pad + listW - int(12 * s);
 			int         right = chipR;
-			if (!r.chip.empty()) right -= Chip(c, chipR, top + int(16 * s), r.chip, r.cond, r.active, r.locked, 15.0f * s) + int(10 * s);
+			if (!r.chip.empty()) right -= Chip(c, chipR, top + int(19 * s), r.chip, r.cond, r.active, r.locked, 12.0f * s) + int(8 * s);
 			if (r.combat) {
 				Swords(c, right - int(10 * s), top + rowH / 2, int(7 * s), kRedInk);
 				right -= int(28 * s);

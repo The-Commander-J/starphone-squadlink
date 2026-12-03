@@ -170,7 +170,7 @@ namespace Squad
 		std::vector<CrewInfo> m_crew, m_roster;
 		std::vector<Member>   m_members;  // active first
 		bool                  m_combat = false;
-		std::string           m_combatWho;  // for the log
+		std::string           m_combatWho = "?";  // for the log (the first state is logged too)
 		std::set<uint32_t>    m_down;  // down at the last check (for the message)
 		std::string           m_widget;
 

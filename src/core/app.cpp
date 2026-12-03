@@ -782,7 +782,8 @@ namespace Squad
 			SquadScene s;
 			s.header = "Squad Link";
 			int active = 0, holding = 0, con[2] = { 0, 0 }, conAll[2] = { 0, 0 };
-			bool anyCombat = m_combat;
+			// the squad's members only: the game's combat flag of the player stays set after a fight (first test)
+			bool anyCombat = false;
 			for (const auto& m : m_members) {
 				const int g = m.group == Group::kConstellation ? 0 : 1;
 				++conAll[g];
@@ -794,7 +795,7 @@ namespace Squad
 			}
 			s.right = std::to_string(active) + T(" im Trupp", " in squad");
 			if (holding) s.right += kDot + std::to_string(holding) + T(" hält Position", " holding");
-			s.combat = anyCombat || m_combat;
+			s.combat = anyCombat;
 			s.combatLabel = T("IM KAMPF", "IN COMBAT");
 			s.idleLabel = "STAND-BY";
 			s.settingsLabel = T("Einstellungen", "Settings");  // a gear icon when the icon font has one
