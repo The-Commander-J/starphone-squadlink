@@ -381,6 +381,28 @@ namespace Squad
 			"OK", "");
 	}
 
+	bool App::RunLines(const std::vector<std::string>& a_lines)
+	{
+		std::vector<std::string> ready;
+		for (const auto& l : a_lines) {
+			std::string r = Config::Resolve(l, [this](const std::string& a_edid, uint32_t& a_id) { return m_host.FormId(a_edid, a_id); });
+			if (r.empty()) {
+				m_host.Log("cannot run (a quest is missing): " + l);
+				m_host.Sound("back");
+				m_host.Dialog("info", T("Befehl nicht möglich", "Command not possible"),
+					T("Eine Quest dafür fehlt im Spiel. Ist „The Gang's All Here“ installiert? Die Zeile steht in "
+					  "Data\\SFSE\\Plugins\\StarPhoneSquadLink.ini.",
+						"A quest it needs is missing. Is The Gang's All Here installed? The line is in "
+						"Data\\SFSE\\Plugins\\StarPhoneSquadLink.ini."),
+					"OK", "");
+				return false;
+			}
+			ready.push_back(std::move(r));
+		}
+		for (const auto& r : ready) m_host.Console(r);
+		return true;
+	}
+
 	void App::RunMember(Cmd a_cmd, uint32_t a_id)
 	{
 		Config::Target who{ a_id, {} };
@@ -391,7 +413,7 @@ namespace Squad
 			NotSetUp(a_cmd);
 			return;
 		}
-		for (const auto& l : lines) m_host.Console(l);
+		if (!RunLines(lines)) return;
 		m_host.Sound("ok");
 		switch (a_cmd) {
 		case Cmd::kHold: m_holding.insert(a_id); break;
@@ -421,7 +443,7 @@ namespace Squad
 			NotSetUp(a_cmd);
 			return;
 		}
-		for (const auto& l : lines) m_host.Console(l);
+		if (!RunLines(lines)) return;
 		m_host.Sound("ok");
 		for (const auto id : ids) {
 			if (a_cmd == Cmd::kHold) m_holding.insert(id);

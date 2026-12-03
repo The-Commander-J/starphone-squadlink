@@ -81,6 +81,13 @@ namespace
 			return true;
 		}
 		void Console(const std::string& l) override { console.push_back(l); }
+		std::map<std::string, uint32_t> forms = { { "TGAH_TerminalSystemQuest", 0x0A000884 }, { "TGAH_Companions", 0x0A000883 } };
+		bool FormId(const std::string& e, uint32_t& id) override
+		{
+			const auto it = forms.find(e);
+			id = it == forms.end() ? 0 : it->second;
+			return id != 0;
+		}
 		void SetTimer(const std::string& t, uint32_t ms, bool) override { timers[t] = ms; }
 		void SetWidget(const std::string& t) override { widget = t; }
 		void Notify(const std::string&, const std::string& t) override { notified = t; }
@@ -147,11 +154,20 @@ namespace
 		Config c = Config::Defaults();
 		CHECK(c.IsConstellation("sarah morgan") && c.IsConstellation("Andreja") && !c.IsConstellation("Vasco"));
 		CHECK(c.Lines(Cmd::kRally, { 0x5986, "Sarah Morgan" }) == std::vector<std::string>{ "00005986.moveto player" });
-		CHECK(c.Lines(Cmd::kHold, { 0x5986, "Sarah Morgan" }) == std::vector<std::string>{ "cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" 00005986" });
-		CHECK(c.Lines(Cmd::kMain, { 0x5987, "Sam Coe" }) == std::vector<std::string>{ "cgf \"Aurie:TGAH:Util.SetMCSam\"" });
-		CHECK(c.SquadLines(Cmd::kHold, { { 1, "A" }, { 2, "B" } }) == std::vector<std::string>{ "cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"" });
+		// the functions of The Gang's All Here when its quests exist, else the game's follower system
+		const auto tgah = [](const std::string& e, uint32_t& id) { id = e == "TGAH_TerminalSystemQuest" ? 0x0A000884 : e == "TGAH_Companions" ? 0x0A000883 : 0; return id != 0; };
+		const auto none = [](const std::string&, uint32_t& id) { id = 0; return false; };
+		const auto hold = c.Lines(Cmd::kHold, { 0x5986, "Sarah Morgan" });
+		CHECK(hold.size() == 1);
+		CHECK(Config::Resolve(hold[0], tgah) == "cqf 0A000884 \"Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitFollower\" 00005986");
+		CHECK(Config::Resolve(hold[0], none) == "cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" 00005986");
+		const auto main = c.Lines(Cmd::kMain, { 0x5987, "Sam Coe" });
+		CHECK(Config::Resolve(main[0], tgah) == "cqf 0A000883 \"Aurie:TGAH:Quest:CompanionsScript.SetMainCompanion\" 00005987");
+		CHECK(Config::Resolve(main[0], none) == "cgf \"Aurie:TGAH:Util.SetMCSam\"");
+		CHECK(Config::Resolve(c.Lines(Cmd::kDismiss, { 0x5987, "Sam Coe" })[0], none).empty());
+		CHECK(Config::Resolve(c.SquadLines(Cmd::kHold, { { 1, "A" }, { 2, "B" } })[0], none) == "cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"");
 		CHECK(c.SquadLines(Cmd::kRally, { { 1, "A" }, { 2, "B" } }) == (std::vector<std::string>{ "00000001.moveto player", "00000002.moveto player" }));
-		CHECK(!c.Has(Cmd::kDismiss) && !c.HasSquad(Cmd::kDismiss) && !c.Has(Cmd::kHire) && !c.HasSquad(Cmd::kAffinity));
+		CHECK(c.Has(Cmd::kDismiss) && c.HasSquad(Cmd::kDismiss) && c.Has(Cmd::kHire) && c.Has(Cmd::kFix) && !c.HasSquad(Cmd::kAffinity));
 
 		c.Parse("[constellation]\nnames = Sarah Morgan; Vasco\n[commands]\nhold = cqf TGAH \"TGAH:Main.Wait\" {id} | {id}.evp\nhold_all = cqf TGAH \"TGAH:Main.WaitAll\"\ndismiss_all = say {name}\n");
 		CHECK(c.IsConstellation("VASCO") && !c.IsConstellation("Andreja"));
@@ -243,7 +259,7 @@ namespace
 		CHECK(app.MenuOpen());
 		Save(host, "squad_2_menu_de.png");
 		Key(app, kEnter);  // Position halten
-		CHECK(host.console.size() == 1 && host.console.back() == "cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" 00005987");
+		CHECK(host.console.size() == 1 && host.console.back() == "cqf 0A000884 \"Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitFollower\" 00005987");
 		CHECK(app.Holding().count(0x5987) == 1 && Find(app, "Sam Coe")->holding && !app.MenuOpen());
 		Key(app, kEnter);
 		Key(app, kDown);  // Zu mir holen
@@ -252,7 +268,7 @@ namespace
 		Key(app, kEnter);
 		for (int i = 0; i < 3; ++i) Key(app, kDown);  // Folgen, Zu mir holen, Inventar, Als Hauptbegleiter
 		Key(app, kEnter);
-		CHECK(host.console.back() == "cgf \"Aurie:TGAH:Util.SetMCSam\"" && app.MainId() == 0x5987);
+		CHECK(host.console.back() == "cqf 0A000883 \"Aurie:TGAH:Quest:CompanionsScript.SetMainCompanion\" 00005987" && app.MainId() == 0x5987);
 		// the game's follower state wins over what Squad Link remembers
 		host.world[0x5987].waiting = 0;
 		Tick(app);
@@ -276,11 +292,15 @@ namespace
 		host.console.clear();
 		Key(app, kEnter);
 		CHECK(host.console.size() == 5);  // everyone in the squad
-		Key(app, kRight);  // nothing further right
-		Key(app, kLeft);   // Position halten
+		Key(app, kRight);  // Alle entlassen: asks first
+		Key(app, kEnter);
+		CHECK(host.dialogTag == "dismiss_all");
+		Dialog(app, "dismiss_all", 1);  // cancelled
+		Key(app, kLeft);
+		Key(app, kLeft);  // Position halten
 		host.console.clear();
 		Key(app, kEnter);
-		CHECK(host.console.size() == 1 && host.console[0] == "cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"");
+		CHECK(host.console.size() == 1 && host.console[0] == "cqf 0A000884 \"Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitAll\"");
 		Key(app, kLeft);  // Folgen
 		Key(app, kEnter);
 		CHECK(host.console.back() == "cqf SQ_Followers \"SQ_FollowersScript.AllFollowersFollow\"");
@@ -304,6 +324,19 @@ namespace
 			CHECK(host.console.back() == "cqf TGAH \"Dismiss\" 00005987" && app2.MainId() == 0);
 			Save(host, "squad_6_holding_de.png");
 			WriteFile(std::filesystem::path(host.dir) / kIniName, Config::DefaultText());
+			// without The Gang's All Here: dismiss cannot run, a dialog says so
+			host.forms.clear();
+			App app3(host);
+			app3.Start();
+			Open(app3);
+			host.console.clear();
+			host.dialogTag.clear();
+			Key(app3, kEnter);
+			Key(app3, kUp);  // Entlassen
+			Key(app3, kEnter);
+			Dialog(app3, "dismiss", 0);
+			CHECK(host.console.empty() && host.dialogTag == "info");
+			host.forms = { { "TGAH_TerminalSystemQuest", 0x0A000884 }, { "TGAH_Companions", 0x0A000883 } };
 		}
 
 		// combat, the crew tab, in English

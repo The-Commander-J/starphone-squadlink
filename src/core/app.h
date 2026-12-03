@@ -52,6 +52,7 @@ namespace Squad
 		// player is in combat. false: no player (main menu)
 		virtual bool Live(const std::vector<uint32_t>& a_ids, const std::string& a_lockedAv, bool& a_combat, std::vector<Squad::Live>& a_out) = 0;
 		virtual void Console(const std::string& a_line) = 0;
+		virtual bool FormId(const std::string& a_editorId, uint32_t& a_id) = 0;  // a form by its editor id (quests)
 		virtual void SetTimer(const std::string& a_tag, uint32_t a_ms, bool a_repeat) = 0;  // 0 ms stops it
 		virtual void SetWidget(const std::string& a_text) = 0;
 		virtual void Notify(const std::string& a_title, const std::string& a_text) = 0;
@@ -139,6 +140,7 @@ namespace Squad
 		void              RunSquad(Cmd a_cmd);
 		void              RunMember(Cmd a_cmd, uint32_t a_id);
 		void              NotSetUp(Cmd a_cmd);
+		bool              RunLines(const std::vector<std::string>& a_lines);  // false: a line could not run (dialog shown)
 		std::string       CmdLabel(Cmd a_cmd, bool a_squad) const;
 
 		int SquadKey(int a_key);

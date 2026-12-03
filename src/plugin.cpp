@@ -246,6 +246,14 @@ namespace
 
 		void Console(const std::string& a_line) override { RunConsole(a_line); }
 
+		bool FormId(const std::string& a_editorId, uint32_t& a_id) override
+		{
+			const auto* form = RE::TESForm::LookupByEditorID(a_editorId.c_str());
+			a_id = form ? form->GetFormID() : 0;
+			REX::INFO("form '{}': {:08X}", a_editorId, a_id);
+			return a_id != 0;
+		}
+
 		void SetTimer(const std::string& a_tag, uint32_t a_ms, bool a_repeat) override { g_api->SetTimer(g_app, a_tag.c_str(), a_ms, a_repeat ? 1 : 0); }
 
 		void SetWidget(const std::string& a_text) override

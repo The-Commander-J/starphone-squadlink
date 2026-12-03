@@ -9,11 +9,11 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
 - Kampfstatus für jeden Follower und für dich (**IM KAMPF** oben rechts)
 - Darunter alle **verfügbaren** Mitglieder, die du schon getroffen oder angeheuert hast, mit Ort; für eine Mission
   festgelegte Begleiter erscheinen als **GESPERRT**
-- **Truppbefehle** für alle: Folgen, Position halten, Sammeln
-- **Einzelbefehle** direkt aus der Liste (Enter): Position halten / Folgen, Zu mir holen, Inventar, Als Hauptbegleiter
-  (über TGAH); für Verfügbare: Zu mir holen, Als Hauptbegleiter
-- Weitere Befehle (Entlassen, Anheuern, Affinität, Folgen reparieren) lassen sich in der INI ergänzen; TGAH bietet
-  dafür keine Funktionen an, die andere Mods aufrufen können
+- **Truppbefehle** für alle: Folgen, Position halten, Sammeln, Alle entlassen
+- **Einzelbefehle** direkt aus der Liste (Enter): Position halten / Folgen, Zu mir holen, Inventar, Als Hauptbegleiter,
+  Folgen reparieren, Entlassen; für Verfügbare: Holen & anheuern, Zu mir holen, Als Hauptbegleiter
+- Entlassen, Anheuern, Position halten und Folgen reparieren rufen dieselben Funktionen auf wie das TGAH-Terminal;
+  ohne TGAH fällt die App auf das Folgen-System des Spiels zurück (Entlassen / Anheuern gibt es dann nicht)
 - Avatarbild pro Mitglied (optional), Nachricht und Zeile auf dem Startbildschirm, wenn jemand kampfunfähig ist
 - Deutsch / English
 
@@ -24,7 +24,7 @@ Die App ist ein eigenes SFSE-Plugin (`StarPhoneSquadLink.dll`) und nutzt die App
 
 - Starfield mit [SFSE](https://www.nexusmods.com/starfield/mods/106)
 - StarPhone Pro Max (mit ihren eigenen Voraussetzungen)
-- Für mehrere Follower und *Als Hauptbegleiter*: The Gang's All Here
+- Für mehrere Follower, Entlassen, Anheuern und *Als Hauptbegleiter*: The Gang's All Here
 
 ## Installation
 
@@ -57,19 +57,26 @@ Konsolenzeile: `{id}` steht für die Referenz-ID des Mitglieds, `{name}` für de
 ; Zu mir holen / Sammeln
 rally = {id}.moveto player
 inventory = {id}.openactorcontainer 1
-; das Folgen-System des Spiels (Quest SQ_Followers), das auch TGAH nutzt
+; Folgen: das Folgen-System des Spiels (Quest SQ_Followers), das auch TGAH nutzt
 follow = cqf SQ_Followers "SQ_FollowersScript.CommandFollow" {id}
-hold = cqf SQ_Followers "SQ_FollowersScript.CommandWait" {id}
+; die Terminal-Funktionen von TGAH, mit Rückfall auf das Spiel ( || )
+hold = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitFollower" {id} || cqf SQ_Followers "SQ_FollowersScript.CommandWait" {id}
+fix = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.TryStopFollowingFix" {id}
+dismiss = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.DismissFollower" {id}
+hire = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.TeleportFollower" {id}
+main = cqf {quest:TGAH_Companions} "Aurie:TGAH:Quest:CompanionsScript.SetMainCompanion" {id} || cgf "Aurie:TGAH:Util.SetMC{first}"
 follow_all = cqf SQ_Followers "SQ_FollowersScript.AllFollowersFollow"
-hold_all = cqf SQ_Followers "SQ_FollowersScript.AllFollowersWait"
-; Hauptbegleiter über TGAH (SetMCAndreja / SetMCBarrett / SetMCSam / SetMCSarah)
-main = cgf "Aurie:TGAH:Util.SetMC{first}"
+hold_all = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitAll" || cqf SQ_Followers "SQ_FollowersScript.AllFollowersWait"
+dismiss_all = cqf {quest:TGAH_TerminalSystemQuest} "Aurie:TGAH:Quest:TerminalSystemQuestScript.DismissAll"
 ```
 
-`..._all` ist der Befehl für den ganzen Trupp; leer = der Einzelbefehl für jedes Mitglied. Mehrere Zeilen für einen
-Befehl mit ` | ` trennen, Kommentare in eigene Zeilen (mit `;` am Anfang). Unter `[constellation] names` steht, wer
-als Constellation gilt. Die Datei bleibt bei Updates erhalten; nur eine Datei aus 0.1.0 (ohne `[general] version`)
-wird durch die neuen Vorgaben ersetzt und als `.bak` aufgehoben.
+`{quest:EDITOR_ID}` setzt die Form-ID einer Quest ein; findet die App sie nicht (TGAH fehlt), gilt die nächste
+Alternative hinter ` || `, sonst meldet die App *Befehl nicht möglich*. Das SFSE-Log (`StarPhoneSquadLink.log`) zeigt
+für jede gesuchte Quest eine Zeile `form '…'`. `..._all` ist der Befehl für den ganzen Trupp; leer = der Einzelbefehl
+für jedes Mitglied. Mehrere Zeilen für einen Befehl mit ` | ` trennen, Kommentare in eigene Zeilen (mit `;` am
+Anfang). Affinität ist nicht belegt: TGAH hat dafür keine aufrufbare Funktion. Unter `[constellation] names` steht, wer
+als Constellation gilt. Die Datei bleibt bei Updates erhalten; nur eine Datei mit älterer `[general] version` wird durch die
+neuen Vorgaben ersetzt und als `.bak` aufgehoben.
 
 ## Avatare
 

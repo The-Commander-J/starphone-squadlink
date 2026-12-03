@@ -89,12 +89,14 @@ namespace Squad
 			   ";   Console lines. {id} = the member's reference id, {name} = name, {first} = first name. Separate several\n"
 			   ";   lines with \" | \". Empty = the command is not shown. \"..._all\" = for the whole squad.\n"
 			   ";\n"
-			   ";   follow / hold: das Folgen-System des Spiels (Quest SQ_Followers), das auch The Gang's All Here nutzt.\n"
-			   ";   main: Hauptbegleiter ueber The Gang's All Here (Aurie:TGAH:Util.SetMC<Vorname>).\n"
-			   ";   dismiss / hire / fix / affinity: The Gang's All Here bietet dafuer keine Funktion an; leer = nicht gezeigt.\n"
+			   ";   {quest:EditorID} = Form-ID einer Quest. \" || \" trennt Alternativen: die erste, deren Quests es gibt, gilt.\n"
+			   ";   {quest:EditorID} = a quest's form id. \" || \" separates alternatives: the first whose quests exist is used.\n"
+			   ";\n"
+			   ";   Vorgaben: die Funktionen von The Gang's All Here (Quest TGAH_TerminalSystemQuest, wie im Terminal),\n"
+			   ";   sonst das Folgen-System des Spiels (Quest SQ_Followers).\n"
 			   "\n"
 			   "[general]\n"
-			   "version = 2\n"
+			   "version = 3\n"
 			   "\n"
 			   "[constellation]\n"
 			   "names = Sarah Morgan; Sam Coe; Barrett; Andreja\n"
@@ -107,16 +109,16 @@ namespace Squad
 			   "rally = {id}.moveto player\n"
 			   "inventory = {id}.openactorcontainer 1\n"
 			   "follow = cqf SQ_Followers \"SQ_FollowersScript.CommandFollow\" {id}\n"
-			   "hold = cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" {id}\n"
-			   "main = cgf \"Aurie:TGAH:Util.SetMC{first}\"\n"
-			   "fix =\n"
-			   "dismiss =\n"
-			   "hire =\n"
+			   "hold = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitFollower\" {id} || cqf SQ_Followers \"SQ_FollowersScript.CommandWait\" {id}\n"
+			   "main = cqf {quest:TGAH_Companions} \"Aurie:TGAH:Quest:CompanionsScript.SetMainCompanion\" {id} || cgf \"Aurie:TGAH:Util.SetMC{first}\"\n"
+			   "fix = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.TryStopFollowingFix\" {id}\n"
+			   "dismiss = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.DismissFollower\" {id}\n"
+			   "hire = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.TeleportFollower\" {id}\n"
 			   "affinity =\n"
 			   "follow_all = cqf SQ_Followers \"SQ_FollowersScript.AllFollowersFollow\"\n"
-			   "hold_all = cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"\n"
+			   "hold_all = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.WaitAll\" || cqf SQ_Followers \"SQ_FollowersScript.AllFollowersWait\"\n"
 			   "rally_all =\n"
-			   "dismiss_all =\n"
+			   "dismiss_all = cqf {quest:TGAH_TerminalSystemQuest} \"Aurie:TGAH:Quest:TerminalSystemQuestScript.DismissAll\"\n"
 			   "affinity_all =\n";
 	}
 
@@ -178,6 +180,25 @@ namespace Squad
 			}
 			return out;
 		}
+	}
+
+	std::string Config::Resolve(const std::string& a_line, const std::function<bool(const std::string&, uint32_t&)>& a_lookup)
+	{
+		for (std::size_t s = 0; s <= a_line.size();) {
+			std::size_t e = a_line.find(" || ", s);
+			if (e == std::string::npos) e = a_line.size();
+			std::string alt = Trim(a_line.substr(s, e - s));
+			s = e + 4;
+			bool ok = !alt.empty();
+			for (std::size_t p; ok && (p = alt.find("{quest:")) != std::string::npos;) {
+				const std::size_t q = alt.find('}', p);
+				uint32_t          id = 0;
+				if (q == std::string::npos || !a_lookup(alt.substr(p + 7, q - p - 7), id) || !id) ok = false;
+				else alt.replace(p, q - p + 1, Hex8(id));
+			}
+			if (ok) return alt;
+		}
+		return {};
 	}
 
 	std::vector<std::string> Config::Lines(Cmd a_cmd, const Target& a_who) const

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -47,7 +48,7 @@ namespace Squad
 	const char* CmdKey(Cmd a_cmd);  // "follow", "hold", ...
 
 	// StarPhoneSquadLink.ini (next to the DLL): which names count as Constellation, the commands, the locked-in value
-	inline constexpr int kConfigVersion = 2;  // 2: follow / hold / main set up (0.1.0 wrote them empty)
+	inline constexpr int kConfigVersion = 3;  // 2: follow / hold / main set up; 3: the functions of The Gang's All Here
 
 	struct Config
 	{
@@ -72,6 +73,9 @@ namespace Squad
 		// member's command for each one
 		std::vector<std::string> SquadLines(Cmd a_cmd, const std::vector<Target>& a_who) const;
 		bool                     Has(Cmd a_cmd) const;
+		// a line from Lines / SquadLines ready for the console: alternatives separated by " || ", the first whose
+		// {quest:EditorID} forms all exist wins (a_lookup gives a form id for an editor id). Empty: none can run.
+		static std::string Resolve(const std::string& a_line, const std::function<bool(const std::string&, uint32_t&)>& a_lookup);
 		bool                     HasSquad(Cmd a_cmd) const;
 	};
 }
