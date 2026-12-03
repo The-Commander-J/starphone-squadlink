@@ -159,7 +159,45 @@ namespace
 	// companions). Unloaded actors are found in the game's map of all forms (as StarPhone Pro Max finds its outpost
 	// beacons: src/stats.cpp ScanBeacons).
 	constexpr REL::ID          kAllForms{ 883341 };
-	std::vector<std::uint32_t> g_rosterIds;  // actor references (cleared when a save loads)
+	std::vector<std::uint32_t> g_rosterIds;     // actor references (cleared when a save loads)
+	std::vector<std::uint32_t> g_assignRefs;    // references with a crew list: ships, outposts (cleared too)
+
+	// as StarPhone Pro Max reads a ship's crew (src/stats.cpp CrewHandles): extra data 0xE2 on the reference holds
+	// the handles of the crew assigned to it; outposts keep their crew the same way
+	constexpr REL::ID kFindExtra{ 37878 };
+	constexpr REL::ID kLookupHandle{ 35638 };
+	constexpr REL::ID kReleaseRef{ 38742 };
+
+	const void* CrewExtra(const RE::TESForm* a_ref)
+	{
+		void* list = *reinterpret_cast<void* const*>(reinterpret_cast<const std::uint8_t*>(a_ref) + 0xC8);
+		if (!list) return nullptr;
+		using fn_t = void* (*)(void*, std::uint8_t);
+		return reinterpret_cast<fn_t>(kFindExtra.address())(list, 0xE2);
+	}
+
+	std::vector<std::uint32_t> CrewHandles(const RE::TESForm* a_ref)
+	{
+		std::vector<std::uint32_t> out;
+		const auto*                extra = static_cast<const std::uint8_t*>(CrewExtra(a_ref));
+		if (!extra) return out;
+		const auto  n = *reinterpret_cast<const std::uint32_t*>(extra + 0x18);
+		const auto* h = *reinterpret_cast<const std::uint32_t* const*>(extra + 0x20);
+		for (std::uint32_t i = 0; h && i < n && i < 256; ++i) out.push_back(h[i]);
+		return out;
+	}
+
+	std::uint32_t HandleToId(std::uint32_t a_handle)
+	{
+		void* ref = nullptr;
+		using fn_t = void** (*)(void**, const std::uint32_t*);
+		reinterpret_cast<fn_t>(kLookupHandle.address())(&ref, &a_handle);
+		if (!ref) return 0;
+		const std::uint32_t id = static_cast<RE::TESForm*>(ref)->GetFormID();
+		using rel_t = void (*)(void*);
+		reinterpret_cast<rel_t>(kReleaseRef.address())(ref);
+		return id;
+	}
 
 	std::vector<RE::TESFaction*> CrewFactions()
 	{
@@ -191,7 +229,7 @@ namespace
 		auto*      player = RE::PlayerCharacter::GetSingleton();
 		const auto factions = CrewFactions();
 		auto*      map = *reinterpret_cast<std::uint8_t**>(kAllForms.address());
-		if (!player || factions.empty() || !map) return;
+		if (!player || !map) return;
 		// the actor references: from one pass over all forms, again every five minutes (persistent actors are in the
 		// map from the start; the pass is too slow to repeat every few seconds)
 		auto&      ids = g_rosterIds;
@@ -199,6 +237,7 @@ namespace
 		const auto now = std::chrono::steady_clock::now();
 		if (ids.empty() || now - scanned > std::chrono::minutes(5)) {
 			ids.clear();
+			g_assignRefs.clear();
 			scanned = now;
 			auto* lock = reinterpret_cast<RE::BSReadWriteLock*>(map + 0x30);
 			lock->LockRead();
@@ -209,22 +248,32 @@ namespace
 				if (*reinterpret_cast<const std::int32_t*>(e + 0x10) == -1) continue;  // empty slot
 				const auto* form = *reinterpret_cast<const RE::TESForm* const*>(e + 8);
 				if (!form || *reinterpret_cast<const std::uint32_t*>(e) != form->GetFormID()) continue;
-				if (form->GetFormType() == RE::FormType::kACHR) ids.push_back(form->GetFormID());
+				const auto type = form->GetFormType();
+				if (type == RE::FormType::kACHR) ids.push_back(form->GetFormID());
+				else if (type == RE::FormType::kREFR && CrewExtra(form)) g_assignRefs.push_back(form->GetFormID());
 			}
 			lock->UnlockRead();
-			REX::INFO("roster: {} actor references", ids.size());
+			REX::INFO("roster: {} actor references, {} with crew (ships, outposts)", ids.size(), g_assignRefs.size());
 		}
 		std::vector<RE::Actor*> actors;
 		for (const auto id : ids)
 			if (auto* a = RE::TESForm::LookupByID<RE::Actor>(id)) actors.push_back(a);
+		// everyone assigned to a ship or an outpost
+		std::set<std::uint32_t> assigned;
+		for (const auto rid : g_assignRefs) {
+			const auto* ref = RE::TESForm::LookupByID(rid);
+			if (!ref) continue;
+			for (const auto h : CrewHandles(ref))
+				if (const auto id = HandleToId(h)) assigned.insert(id);
+		}
 		// a check in the log (after each pass over all forms) for the members people miss most
 		static std::size_t checked = 0;
 		const bool         check = checked != ids.size();
 		checked = ids.size();
 		for (auto* a : actors) {
 			if (a == player || a->IsDeleted()) continue;
-			bool        in = false;
-			std::string which;
+			bool        in = assigned.count(a->GetFormID()) > 0;
+			std::string which = in ? "A" : "-";
 			for (auto* f : factions) {
 				const bool m = a->IsInFaction(f);
 				in = in || m;

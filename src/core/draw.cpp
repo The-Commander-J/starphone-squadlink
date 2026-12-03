@@ -13,7 +13,7 @@ namespace Squad
 
 		// the size everything scales with: the shorter side, on a landscape screen at most as if it were 1332 wide (a
 		// nearly square screen keeps the proportions of 1332 x 737 and gets more room for the lists)
-		float Ref(int W, int H) { return W > H ? std::min(float(H), float(W) * 737.0f / 990.0f) : float(std::min(W, H)); }
+		float Ref(int W, int H) { return W > H ? std::min(float(H) * 1.15f, float(W) * 737.0f / 720.0f) : float(std::min(W, H)); }
 
 		// the frame every page shares: header with the four-colour stripe, key help at the bottom where the phone
 		// draws its own (8 % of its screen high, 1.5 % above the bottom; the phone's screen is ours plus its status bar)
@@ -165,6 +165,24 @@ namespace Squad
 			}
 		}
 
+		// a text that does not fit runs through, one character every other step (two fifths of a second)
+		std::string Marquee(Canvas& c, const std::string& a_text, float f, int w, int a_phase)
+		{
+			if (c.TextWidth(a_text, f) <= w || a_phase < 0) return c.Fit(a_text, f, w);
+			const std::string loop = a_text + "     ";
+			std::vector<std::size_t> starts;  // code point starts
+			for (std::size_t i = 0; i < loop.size(); ++i)
+				if ((static_cast<unsigned char>(loop[i]) & 0xC0) != 0x80) starts.push_back(i);
+			const std::size_t k = starts[std::size_t(a_phase / 2) % starts.size()];
+			std::string       t = loop.substr(k) + loop.substr(0, k);
+			while (!t.empty() && c.TextWidth(t, f) > w) {
+				std::size_t e = t.size() - 1;
+				while (e > 0 && (static_cast<unsigned char>(t[e]) & 0xC0) == 0x80) --e;
+				t.erase(e);
+			}
+			return t;
+		}
+
 		// a heart monitor: a moving ECG trace, calm and green on stand-by, faster and higher in combat, yellow when
 		// wounded, red and racing when critical, a flat line when down; grey and flat for members not in the squad
 		void Monitor(Canvas& c, int x, int y, int w, int h, const Detail& d, float s)
@@ -176,15 +194,16 @@ namespace Squad
 			const bool flat = !d.active || d.cond == Condition::kDown;
 			Rgb        col = !d.active ? kGrey : CondInk(d.cond);
 			if (d.active && d.cond == Condition::kNominal && d.combat) col = Rgb{ 243, 160, 62 };
-			// beats across the box and the spike height (0..1)
-			float beats = 2.5f, amp = 0.45f;
+			// heart rate and spike height (0..1); the box shows three seconds, one step (a redraw) is a fifth of a second
+			float bpm = 66, amp = 0.45f;
 			if (d.active) {
-				if (d.cond == Condition::kCaution) beats = 3.5f, amp = 0.6f;
-				if (d.cond == Condition::kCritical) beats = 5.0f, amp = 0.85f;
-				if (d.combat) beats += 1.5f, amp = std::min(0.95f, amp + 0.25f);
+				if (d.cond == Condition::kCaution) bpm = 92, amp = 0.6f;
+				if (d.cond == Condition::kCritical) bpm = 128, amp = 0.85f;
+				if (d.combat) bpm += 30, amp = std::min(0.95f, amp + 0.25f);
 			}
+			const float beats = bpm / 60.0f * 3.0f;
 			const float period = float(w) / beats;
-			const float shift = std::fmod(float(d.phase) * period * 0.37f, period);
+			const float shift = std::fmod(float(d.phase) * float(w) / 15.0f, period);
 			const int   mid = y + h * 3 / 5, t = std::max(2, int(2.5f * s));
 			auto        wave = [&](float u) {  // u: 0..1 within one beat; returns -1..1 (up is positive)
                 if (flat) return 0.0f;
@@ -227,7 +246,7 @@ namespace Squad
 				c.Fill(x, y, w, h, kButton);
 				c.Frame(x, y, w, h, 1, kButtonLine);
 			}
-			const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : kInk;
+			const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : b.good ? kGreenInk : kInk;
 			c.TextCentered(x + w / 2, y + (h - int(f * 1.2f)) / 2, c.Fit(b.label, f, w - int(f)), f, ink);
 		}
 
@@ -273,7 +292,7 @@ namespace Squad
 		const int   bh = int(38 * s);
 		{
 			int x = g.pad;
-			if (!v.squadLabel.empty() && g.wide) {
+			if (!v.squadLabel.empty() && g.wide && W >= 900) {  // a small screen: no room for the label
 				const auto lines = c.Wrap(v.squadLabel, 15.0f * s, int(100 * s), 2);
 				int        ly = y + bh / 2 - int(lines.size()) * int(8 * s);
 				for (const auto& l : lines) c.Text(x, ly, l, 15.0f * s, kDim), ly += int(16 * s);
@@ -286,12 +305,8 @@ namespace Squad
 				const int sw = bh;
 				right -= sw;
 				DrawButton(c, g, right, y, sw, bh, Button{ "", true, false }, v.settingsSel, bf);
-				if (!c.Icon(0xE713, right + sw / 2, y + bh / 2, 22.0f * s, kInk)) {
-					const Button sb{ v.settingsLabel, true, false };
-					const int    tw = ButtonWidth(c, sb, bf);
-					right += sw - tw;
-					DrawButton(c, g, right, y, tw, bh, sb, v.settingsSel, bf);
-				}
+				if (!c.Icon(0xE713, right + sw / 2, y + bh / 2, 22.0f * s, kInk))
+					c.TextCentered(right + sw / 2, y + (bh - int(24.0f * s * 1.2f)) / 2, "\xE2\x9A\x99", 24.0f * s, kInk);  // ⚙
 				right -= int(10 * s);
 			}
 			for (int i = 0; i < int(v.buttons.size()); ++i) {
@@ -305,7 +320,7 @@ namespace Squad
 		y += bh + int(18 * s);
 
 		// tabs
-		const int listW = g.wide ? int(float(W) * 0.38f) : W - 2 * g.pad;
+		const int listW = g.wide ? int(float(W) * (W < 900 ? 0.45f : 0.38f)) : W - 2 * g.pad;
 		{
 			const int n = std::max(1, int(v.tabs.size())), tw = listW / n;
 			for (int i = 0; i < int(v.tabs.size()); ++i) {
@@ -363,7 +378,7 @@ namespace Squad
 				right -= int(28 * s);
 			}
 			const int tx = g.pad + int(22 * s), tw = right - tx - int(6 * s);
-			c.Text(tx, top + int(8 * s), c.Fit(r.name, nf, tw), nf, nameInk);
+			c.Text(tx, top + int(8 * s), Marquee(c, r.name, nf, tw, sel ? v.detail.phase : -1), nf, nameInk);
 			c.Text(tx, top + int(35 * s), c.Fit(r.sub, sf, tw), sf, r.locked ? Rgb{ 100, 108, 118 } : kDim);
 		}
 		c.NoClip();
@@ -380,12 +395,21 @@ namespace Squad
 			// the avatar top left, the name and a heart monitor right of it, the facts under it
 			int aw = 0, ah = 0;
 			AvatarSize(W, H, aw, ah);
-			const int rowsH = (d.condLabel.empty() ? 0 : int(66 * s)) + int(d.rows.size()) * int(32 * s) + int(24 * s);
+			if (aw > pw * 2 / 5) aw = pw * 2 / 5, ah = aw * 5 / 4;  // a narrow panel: room for the name and the monitor
+			const int rowsH = (d.condLabel.empty() ? 0 : int(66 * s)) + int(d.rows.size()) * int(32 * s) + int(24 * s) +
+			                  (pw < int(440 * s) ? int(108 * s) : 0);  // narrow: the name above, the health segments on a line
 			if (int(16 * s) + ah + rowsH > ph) {  // a low panel: a smaller avatar
 				const int fit = std::max(int(80 * s), ph - rowsH - int(16 * s));
 				aw = aw * fit / ah, ah = fit;
 			}
-			const int ax = px + int(24 * s), ay = py + int(16 * s);
+			// a narrow panel (small screens): the name across the top, the avatar and the monitor under it
+			const bool narrow = pw < int(440 * s);
+			const int  ax = px + int(24 * s), nameH = narrow ? int(72 * s) : 0, ay = py + int(16 * s) + nameH;
+			if (narrow) {
+				const int nw = px + pw - ax - int(20 * s);
+				c.Text(ax, py + int(12 * s), Marquee(c, d.name, 28.0f * s, nw, d.phase), 28.0f * s, kInk);
+				c.Text(ax, py + int(50 * s), c.Fit(d.sub, 17.0f * s, nw), 17.0f * s, kDim);
+			}
 			if (!d.avatar.Empty()) c.Cover(d.avatar, ax, ay, aw, ah);
 			else {
 				c.VGradient(ax, ay, aw, ah, Rgb{ 42, 51, 64 }, Rgb{ 21, 26, 33 });
@@ -394,12 +418,14 @@ namespace Squad
 			const bool hot = d.active && d.combat;
 			c.Frame(ax, ay, aw, ah, hot ? 2 : 1, hot ? CondColor(d.cond) : Rgb{ 58, 67, 80 });
 
-			const int tx = ax + aw + int(22 * s), tw = px + pw - tx - int(20 * s);
+			const int tx = ax + aw + int(narrow ? 14 * s : 22 * s), tw = px + pw - tx - int(20 * s);
 			int       ty = ay;
-			c.Text(tx, ty, c.Fit(d.name, 28.0f * s, tw), 28.0f * s, kInk);
-			ty += int(40 * s);
-			c.Text(tx, ty, c.Fit(d.sub, 17.0f * s, tw), 17.0f * s, kDim);
-			ty += int(32 * s);
+			if (!narrow) {
+				c.Text(tx, ty, Marquee(c, d.name, 28.0f * s, tw, d.phase), 28.0f * s, kInk);
+				ty += int(40 * s);
+				c.Text(tx, ty, c.Fit(d.sub, 17.0f * s, tw), 17.0f * s, kDim);
+				ty += int(32 * s);
+			}
 			if (tw > int(60 * s) && ay + ah - ty > int(50 * s)) Monitor(c, tx, ty, tw, ay + ah - ty, d, s);
 
 			// the facts across the panel
@@ -414,7 +440,10 @@ namespace Squad
 				c.Text(fx, ty + int(3 * s), c.Fit(d.condLabel, lf, lw - int(6 * s)), lf, kDim);
 				const int cw = Chip(c, fx + lw + ChipWidth(c, d.chip, 15.0f * s), ty, d.chip, d.cond, d.active, false, 15.0f * s);
 				if (d.active && d.health >= 0) {
-					const int segs = 10, sx = fx + lw + cw + int(16 * s), avail = fx + fw - sx;
+					const int  segs = 10;
+					const bool below = fx + fw - (fx + lw + cw + int(16 * s)) < segs * int(12 * s);
+					if (below) ty += int(36 * s);
+					const int sx = below ? fx + lw : fx + lw + cw + int(16 * s), avail = fx + fw - sx;
 					const int sw = std::max(4, std::min(int(26 * s), avail / segs - int(3 * s))), sh = int(12 * s), sy = ty + int(8 * s);
 					const int on = d.cond == Condition::kDown ? 0 : std::clamp(int(std::ceil(d.health * float(segs) - 0.01f)), 1, segs);
 					for (int k = 0; k < segs; ++k) c.Fill(sx + k * (sw + int(3 * s)), sy, sw, sh, k < on ? CondColor(d.cond) : Rgb{ 42, 49, 60 });
@@ -447,7 +476,7 @@ namespace Squad
 						c.Fill(mx + 2, iy, mw - 4, ih, Rgb{ 47, 56, 70 });
 						c.Frame(mx + 2, iy, mw - 4, ih, 2, kInk);
 					}
-					const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : kInk;
+					const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : b.good ? kGreenInk : kInk;
 					c.Text(mx + int(18 * s), iy + int(10 * s), c.Fit(b.label, mf, mw - int(36 * s)), mf, ink);
 					iy += ih;
 				}
@@ -465,7 +494,7 @@ namespace Squad
 			for (int k = 0; k < int(v.menu.items.size()); ++k) {
 				const Button& b = v.menu.items[std::size_t(k)];
 				if (k == v.menu.sel) Sel(c, g, mx + 2, iy, mw - 4, ih);
-				const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : kInk;
+				const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : b.good ? kGreenInk : kInk;
 				c.Text(mx + int(18 * s), iy + int(10 * s), c.Fit(b.label, mf, mw - int(36 * s)), mf, ink);
 				iy += ih;
 			}

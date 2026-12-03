@@ -16,7 +16,7 @@ namespace Squad
 	struct Button
 	{
 		std::string label;
-		bool        enabled = true, danger = false;
+		bool        enabled = true, danger = false, good = false;
 	};
 
 	struct Row

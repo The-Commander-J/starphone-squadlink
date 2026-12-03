@@ -136,7 +136,7 @@ namespace Squad
 		{
 			Cmd         cmd = Cmd::kCount;
 			std::string label;
-			bool        enabled = true, danger = false;
+			bool        enabled = true, danger = false, good = false;  // good: green (+ Squad)
 		};
 		std::vector<Item> SquadItems() const;
 		std::vector<Item> MemberItems(const Member& a_m) const;
@@ -158,7 +158,7 @@ namespace Squad
 		Config   m_config;
 		View     m_view = View::kSquad;
 		bool     m_shown = false, m_settingsFromPhone = false;
-		int      m_ticks = 0;
+		int      m_ticks = 0, m_anim = 0;
 
 		// per character
 		bool                            m_charLoaded = false;

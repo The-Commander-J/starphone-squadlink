@@ -12,8 +12,8 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
   Außenposten oder anderen Schiffen; für eine Mission
   festgelegte Begleiter erscheinen als **GESPERRT**
 - **Truppbefehle** für alle: Folgen, Position halten, Sammeln, Alle entlassen
-- **Einzelbefehle** direkt aus der Liste (Enter): Position halten / Folgen, Zu mir holen, Inventar, Als Hauptbegleiter,
-  Folgen reparieren, Entlassen; für Verfügbare: Holen & anheuern, Zu mir holen, Als Hauptbegleiter
+- **Einzelbefehle** direkt aus der Liste (Enter): Position halten / Folgen, Herbeirufen, Inventar, Als Hauptbegleiter,
+  Folgen reparieren, Entlassen; für Verfügbare: + Trupp, Herbeirufen, Als Hauptbegleiter
 - Entlassen, Anheuern, Position halten und Folgen reparieren rufen dieselben Funktionen auf wie das TGAH-Terminal;
   ohne TGAH fällt die App auf das Folgen-System des Spiels zurück (Entlassen / Anheuern gibt es dann nicht)
 - Avatarbild pro Mitglied (optional), Nachricht und Zeile auf dem Startbildschirm, wenn jemand kampfunfähig ist
@@ -56,7 +56,7 @@ Konsolenzeile: `{id}` steht für die Referenz-ID des Mitglieds, `{name}` für de
 
 ```ini
 [commands]
-; Zu mir holen / Sammeln
+; Herbeirufen / Sammeln
 rally = {id}.moveto player
 inventory = {id}.openactorcontainer 1
 ; Folgen: das Folgen-System des Spiels (Quest SQ_Followers), das auch TGAH nutzt

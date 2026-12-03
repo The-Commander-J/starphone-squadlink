@@ -237,7 +237,9 @@ namespace
 		host.store[kCharacter]["squad"] = R"({"known":{"00006001":"Barrett","00006002":"Matteo Khatri"}})";
 		// Rafael: recruited, at an outpost, never in the squad since Squad Link came
 		host.Add(0x6003, "Rafael Aguerro", false, 1.0f);
-		host.roster = { { 0x6003, "Rafael Aguerro", "Außenposten Jemison", false, -1 } };
+		host.roster = { { 0x6003, "Rafael Aguerro", "Außenposten Jemison", false, -1 },
+			{ 0x6004, "Lyria Vantablack of the Long Name", "Außenposten Jemison", false, -1 } };
+		host.Add(0x6004, "Lyria Vantablack of the Long Name", false, 1.0f);
 		Open(app);
 		CHECK(host.page.find("mem:screen") != std::string::npos);
 		CHECK(host.lastFetch == "crew" && host.timers["tick"] == 1000);
@@ -394,6 +396,17 @@ namespace
 		host.w = 1332, host.h = 990;
 		Open(app);
 		Save(host, "squad_9_square_de.png");
+		CHECK(host.timers["anim"] == 200);
+
+		// the phone of the first test: 636 x 566 (screen_aspect 0.88, rotated)
+		app.OnEvent({ kClose, "", 0, 0, "" });
+		CHECK(host.timers["anim"] == 0);
+		host.w = 636, host.h = 566;
+		Open(app);
+		Save(host, "squad_10_small_de.png");
+		for (int i = 0; i < 2; ++i) Key(app, kDown);  // Lyria
+		for (int i = 0; i < 7; ++i) app.OnEvent({ kTimer, "anim", 0, 0, "" });
+		Save(host, "squad_11_small_long_name_de.png");
 
 		// upright screen
 		app.OnEvent({ kClose, "", 0, 0, "" });

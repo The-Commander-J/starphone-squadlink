@@ -26,16 +26,17 @@ namespace Squad
 
 		std::string Initials(const std::string& a_name)
 		{
-			std::string out;
-			for (const auto& w : Split(Trim(a_name), ' ')) {
-				if (w.empty()) continue;
-				// the first code point of the word
+			// the first letters of the first and the last word ("Sarah Morgan" -> "SM")
+			std::vector<std::string> words;
+			for (const auto& w : Split(Trim(a_name), ' '))
+				if (!w.empty()) words.push_back(w);
+			auto first = [](const std::string& w) {
 				std::size_t n = 1;
 				while (n < w.size() && (uint8_t(w[n]) & 0xC0) == 0x80) ++n;
-				out += w.substr(0, n);
-				if (out.size() >= 4) break;
-			}
-			return out.empty() ? "?" : out;
+				return w.substr(0, n);
+			};
+			if (words.empty()) return "?";
+			return first(words.front()) + (words.size() > 1 ? first(words.back()) : std::string());
 		}
 	}
 
@@ -338,12 +339,12 @@ namespace Squad
 		switch (a_cmd) {
 		case Cmd::kFollow: return T("Folgen", "Follow");
 		case Cmd::kHold: return T("Position halten", "Hold position");
-		case Cmd::kRally: return a_squad ? T("Sammeln", "Rally") : T("Zu mir holen", "To me");
+		case Cmd::kRally: return a_squad ? T("Sammeln", "Rally") : T("Herbeirufen", "Summon");
 		case Cmd::kInventory: return T("Inventar", "Inventory");
 		case Cmd::kMain: return T("Als Hauptbegleiter", "Make main companion");
 		case Cmd::kFix: return T("Folgen reparieren", "Fix following");
 		case Cmd::kDismiss: return a_squad ? T("Alle entlassen", "Dismiss all") : T("Entlassen …", "Dismiss …");
-		case Cmd::kHire: return T("Holen & anheuern", "Bring & hire");
+		case Cmd::kHire: return T("+ Trupp", "+ Squad");
 		case Cmd::kAffinity: return T("Affinität +", "Affinity +");
 		default: return "";
 		}
@@ -364,7 +365,7 @@ namespace Squad
 		std::vector<Item> v;
 		const bool        con = m.group == Group::kConstellation;
 		auto              add = [&](Cmd c, bool a_enabled = true, bool a_danger = false) {
-            if (m_config.Has(c)) v.push_back({ c, CmdLabel(c, false), a_enabled, a_danger });
+            if (m_config.Has(c)) v.push_back({ c, CmdLabel(c, false), a_enabled, a_danger, c == Cmd::kHire });
 		};
 		if (m.active) {
 			// both, the current state's opposite first (the game's follower state can lag behind)
@@ -490,12 +491,14 @@ namespace Squad
 			m_host.Roster(m_roster);
 			Refresh();
 			m_host.SetTimer("tick", 1000, true);
+			m_host.SetTimer("anim", 200, true);  // the heart monitor and running names
 			Show();
 			return 0;
 		case kClose:
 			m_shown = false;
 			m_menu = false;
 			m_host.SetTimer("tick", 0, false);
+			m_host.SetTimer("anim", 0, false);
 			return 0;
 		case kKeyEvent:
 			switch (m_view) {
@@ -511,6 +514,9 @@ namespace Squad
 				}
 				Refresh();
 				Redraw();
+			} else if (ev.target == "anim" && m_shown) {
+				++m_anim;
+				if (m_view == View::kSquad) Redraw();
 			} else if (ev.target == "watch" && !m_shown && m_charLoaded) {
 				Refresh();
 			}
@@ -855,7 +861,7 @@ namespace Squad
 			if (const Member* m = Selected()) {
 				Detail& d = s.detail;
 				d.show = true;
-				d.phase = m_ticks;
+				d.phase = m_anim;
 				d.name = m->name;
 				d.initials = Initials(m->name);
 				int aw = 0, ah = 0;
@@ -881,11 +887,11 @@ namespace Squad
 					d.rows.push_back({ T("Ort", "Place"), m->where.empty() ? T("Unbekannt", "Unknown") : m->where });
 					if (m->locked) d.rows.push_back({ T("Mission", "Mission"), T("Festgelegt, kann nicht mit", "Locked in, cannot come along") });
 				}
-				for (const auto& it : MemberItems(*m)) d.actions.push_back({ it.label, it.enabled, it.danger });
+				for (const auto& it : MemberItems(*m)) d.actions.push_back({ it.label, it.enabled, it.danger, it.good });
 				if (m_menu) {
 					s.menu.open = true;
 					s.menu.title = m->name;
-					for (const auto& it : MemberItems(*m)) s.menu.items.push_back({ it.label, it.enabled, it.danger });
+					for (const auto& it : MemberItems(*m)) s.menu.items.push_back({ it.label, it.enabled, it.danger, it.good });
 					s.menu.sel = std::clamp(m_menuSel, 0, int(s.menu.items.size()) - 1);
 				}
 			}
