@@ -117,7 +117,8 @@ namespace Squad
 		const auto j = nlohmann::json::parse(text, nullptr, false);
 		if (j.is_object()) {
 			try {
-				if (j.contains("known") && j["known"].is_object())
+				// version 2: 0.1 test builds remembered every crew list of the game (shops too); start the list again
+				if (j.contains("known") && j["known"].is_object() && j.value("v", 1) >= 2)
 					for (const auto& [k, v] : j["known"].items())
 						if (const uint32_t id = ParseHex(k); id && v.is_string()) m_known[id] = v.get<std::string>();
 				if (j.contains("holding") && j["holding"].is_array())
@@ -138,7 +139,7 @@ namespace Squad
 		nlohmann::json known = nlohmann::json::object(), holding = nlohmann::json::array();
 		for (const auto& [id, name] : m_known) known[Hex8(id)] = name;
 		for (const auto id : m_holding) holding.push_back(Hex8(id));
-		nlohmann::json j = { { "known", known }, { "holding", holding }, { "main", m_main ? Hex8(m_main) : std::string() } };
+		nlohmann::json j = { { "v", 2 }, { "known", known }, { "holding", holding }, { "main", m_main ? Hex8(m_main) : std::string() } };
 		const std::string text = j.dump();
 		m_host.StoreSet(kCharacter, "squad", &text);
 	}
@@ -246,13 +247,17 @@ namespace Squad
 			inSquad.insert(id);
 		}
 		// the rest: crew of the home ship and everyone met before (never met: not shown)
-		for (const auto& c : crew) Learn(c.id, c.name);
-		for (const auto& [id, name] : m_known) {
-			if (inSquad.count(id)) continue;
+		// (only the phone's ship crew is remembered; ships and outposts are read again every time)
+		for (const auto& c : m_crew) Learn(c.id, c.name);
+		std::set<uint32_t> seenAvail;
+		auto addAvail = [&](uint32_t id) {
+			if (inSquad.count(id) || !seenAvail.insert(id).second) return;
 			Member m = make(id);
-			if (m.name.empty() || m.dead) continue;
+			if (m.name.empty() || m.dead) return;
 			avail.push_back(std::move(m));
-		}
+		};
+		for (const auto& [id, name] : m_known) addAvail(id);
+		for (const auto& r : m_roster) addAvail(r.id);
 		const uint32_t main = m_main;
 		std::stable_sort(active.begin(), active.end(), [main](const Member& a, const Member& b) {
 			if ((a.id == main) != (b.id == main)) return a.id == main;
@@ -343,7 +348,7 @@ namespace Squad
 		case Cmd::kInventory: return T("Inventar", "Inventory");
 		case Cmd::kMain: return T("Als Hauptbegleiter", "Make main companion");
 		case Cmd::kFix: return T("Folgen reparieren", "Fix following");
-		case Cmd::kDismiss: return a_squad ? T("Alle entlassen", "Dismiss all") : T("Entlassen …", "Dismiss …");
+		case Cmd::kDismiss: return a_squad ? T("Alle entlassen", "Dismiss all") : T("- Entlassen", "- Dismiss");
 		case Cmd::kHire: return T("+ Trupp", "+ Squad");
 		case Cmd::kAffinity: return T("Affinität +", "Affinity +");
 		default: return "";
@@ -569,14 +574,6 @@ namespace Squad
 				const Item& it = items[std::size_t(std::clamp(m_menuSel, 0, int(items.size()) - 1))];
 				if (!it.enabled) {
 					m_host.Sound("back");  // locked in for a mission
-					return 1;
-				}
-				if (it.cmd == Cmd::kDismiss) {
-					m_pending = sel->id;
-					m_host.Dialog("dismiss", sel->name + T(" entlassen?", ": dismiss?"),
-						T("Verlässt den Trupp. Über „Verfügbar“ lässt sich das Mitglied wieder holen.",
-							"Leaves the squad. You can bring them back from \"Available\"."),
-						T("Entlassen", "Dismiss"), T("Abbrechen", "Cancel"));
 					return 1;
 				}
 				RunMember(it.cmd, sel->id);
@@ -886,7 +883,7 @@ namespace Squad
 					d.rows.push_back({ "Status", m->combat ? T("Im Kampf", "In combat") : T("In Bereitschaft", "Standing by") });
 				} else {
 					// the same rows as for the squad, so the panel looks the same
-					d.sub = group + kDot + T("nicht im Trupp", "not in the squad");
+					d.sub = group;
 					d.condLabel = T("Zustand", "Condition");
 					d.rows.push_back({ T("Befehl", "Order"), T("Keiner (nicht im Trupp)", "None (not in the squad)") });
 					d.rows.push_back({ T("Ort", "Place"), m->where.empty() ? T("Unbekannt", "Unknown") : m->where });

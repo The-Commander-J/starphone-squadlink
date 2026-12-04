@@ -13,7 +13,7 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
   festgelegte Begleiter erscheinen als **GESPERRT**
 - **Truppbefehle** für alle: Folgen, Position halten, Sammeln, Alle entlassen
 - **Einzelbefehle** direkt aus der Liste (Enter): Position halten / Folgen, Herbeirufen, Inventar, Als Hauptbegleiter,
-  Folgen reparieren, Entlassen; für Verfügbare: + Trupp, Herbeirufen, Als Hauptbegleiter
+  Folgen reparieren, - Entlassen (ohne Rückfrage); für Verfügbare: + Trupp, Herbeirufen, Als Hauptbegleiter
 - Entlassen, Anheuern, Position halten und Folgen reparieren rufen dieselben Funktionen auf wie das TGAH-Terminal;
   ohne TGAH fällt die App auf das Folgen-System des Spiels zurück (Entlassen / Anheuern gibt es dann nicht)
 - Avatarbild pro Mitglied (optional), Nachricht und Zeile auf dem Startbildschirm, wenn jemand kampfunfähig ist

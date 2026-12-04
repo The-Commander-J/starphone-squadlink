@@ -134,6 +134,8 @@ namespace Squad
 					const int   la = int(std::floor(a));
 					if (la != int(std::floor(l)) || la != int(std::floor(t))) c.Fill(x, y, 1, 1, Rgb{ 40, 78, 58 }, la % 5 == 0 ? 0.55f : 0.32f);
 				}
+			// the phone's scanlines, faint: every third row a little darker
+			for (int y = 0; y < H; y += 3) c.Fill(0, y, W, 1, Rgb{ 0, 0, 0 }, 0.22f);
 			img = c.Take();
 			return img;
 		}
@@ -601,14 +603,14 @@ namespace Squad
 				const int   mx = g.pad + listW - int(10 * s);
 				int         my = selY >= 0 ? selY + int(rowH * 0.8f) : py;
 				my = std::clamp(my, py, std::max(py, areaBottom - mh));
-				c.Fill(mx, my, mw, mh, Rgb{ 27, 33, 43 });
+				c.Fill(mx, my, mw, mh, Rgb{ 17, 31, 26 });
 				c.Frame(mx, my, mw, mh, 2, kInk);
 				c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 15.0f * s, mw - int(36 * s)), 15.0f * s, kDim);
 				int iy = my + int(36 * s);
 				for (int k = 0; k < int(v.menu.items.size()); ++k) {
 					const Button& b = v.menu.items[std::size_t(k)];
 					if (k == v.menu.sel) {
-						c.Fill(mx + 2, iy, mw - 4, ih, Rgb{ 47, 56, 70 });
+						c.Fill(mx + 2, iy, mw - 4, ih, Rgb{ 34, 58, 47 });
 						c.Frame(mx + 2, iy, mw - 4, ih, 2, kInk);
 					}
 					const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : b.good ? kGreenInk : kInk;
@@ -622,7 +624,7 @@ namespace Squad
 			const int   ih = int(44 * s), mw = W - 2 * g.pad, mh = int(40 * s) + int(v.menu.items.size()) * ih + int(10 * s);
 			const int   mx = g.pad, my = std::max(areaTop, (areaTop + areaBottom - mh) / 2);
 			c.Fill(0, 0, W, H, Rgb{ 0, 0, 0 }, 0.55f);
-			c.Fill(mx, my, mw, mh, Rgb{ 27, 33, 43 });
+			c.Fill(mx, my, mw, mh, Rgb{ 17, 31, 26 });
 			c.Frame(mx, my, mw, mh, 2, kInk);
 			c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 16.0f * s, mw - int(36 * s)), 16.0f * s, kDim);
 			int iy = my + int(40 * s);

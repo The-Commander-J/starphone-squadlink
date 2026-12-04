@@ -239,7 +239,10 @@ namespace
 			ids.clear();
 			g_assignRefs.clear();
 			scanned = now;
-			auto* lock = reinterpret_cast<RE::BSReadWriteLock*>(map + 0x30);
+			// the outpost beacon (Starfield.esm, as StarPhone Pro Max finds outposts: src/stats.cpp kBeaconBase)
+			const auto* beacon = RE::TESForm::LookupByID(0x002C60E9);
+			int         others = 0;
+			auto*       lock = reinterpret_cast<RE::BSReadWriteLock*>(map + 0x30);
 			lock->LockRead();
 			const auto* entries = *reinterpret_cast<const std::uint8_t* const*>(map + 0x10);
 			const auto  capacity = *reinterpret_cast<const std::uint64_t*>(map + 0x18);
@@ -250,10 +253,17 @@ namespace
 				if (!form || *reinterpret_cast<const std::uint32_t*>(e) != form->GetFormID()) continue;
 				const auto type = form->GetFormType();
 				if (type == RE::FormType::kACHR) ids.push_back(form->GetFormID());
-				else if (type == RE::FormType::kREFR && CrewExtra(form)) g_assignRefs.push_back(form->GetFormID());
+				else if (type == RE::FormType::kREFR && beacon) {
+					// outpost beacons only: other references carry crew lists too (crew for hire in bars and shops)
+					const auto* base = static_cast<const RE::TESObjectREFR*>(form)->GetBaseObject().get();
+					if (base == beacon) g_assignRefs.push_back(form->GetFormID());
+					else if (CrewExtra(form) && others++ < 40)  // for the log: which other references hold crew
+						REX::INFO("roster: crew list on {:08X} (base {:08X}, type {:02X}) not used", form->GetFormID(), base ? base->GetFormID() : 0,
+							base ? std::uint32_t(base->GetFormType()) : 0);
+				}
 			}
 			lock->UnlockRead();
-			REX::INFO("roster: {} actor references, {} with crew (ships, outposts)", ids.size(), g_assignRefs.size());
+			REX::INFO("roster: {} actor references, {} outposts", ids.size(), g_assignRefs.size());
 		}
 		std::vector<RE::Actor*> actors;
 		for (const auto id : ids)

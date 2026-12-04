@@ -234,7 +234,7 @@ namespace
 		host.Add(0x7001, "Vasco", true, 0.2f, false, 14);
 		host.Add(0x7002, "Marika Boros", true, 0.0f, false, 22, true);
 		host.Add(0x7003, "Never Met", false, 1.0f);  // not in the crew, never a teammate: not shown
-		host.store[kCharacter]["squad"] = R"({"known":{"00006001":"Barrett","00006002":"Matteo Khatri"}})";
+		host.store[kCharacter]["squad"] = R"({"v":2,"known":{"00006001":"Barrett","00006002":"Matteo Khatri"}})";
 		// Rafael: recruited, at an outpost, never in the squad since Squad Link came
 		host.Add(0x6003, "Rafael Aguerro", false, 1.0f);
 		host.roster = { { 0x6003, "Rafael Aguerro", "Außenposten Jemison", false, -1 },
@@ -335,9 +335,9 @@ namespace
 			CHECK(app2.SelectedId() == 0x5987);  // the main companion comes first
 			Key(app2, kEnter);
 			Key(app2, kUp);     // wraps to the last item: Entlassen
-			Key(app2, kEnter);
-			CHECK(host.dialogTag == "dismiss");
-			Dialog(app2, "dismiss", 0);
+			host.dialogTag.clear();
+			Key(app2, kEnter);  // runs at once
+			CHECK(host.dialogTag.empty());
 			CHECK(host.console.back() == "cqf TGAH \"Dismiss\" 00005987" && app2.MainId() == 0);
 			Save(host, "squad_6_holding_de.png");
 			WriteFile(std::filesystem::path(host.dir) / kIniName, Config::DefaultText());
@@ -351,7 +351,6 @@ namespace
 			Key(app3, kEnter);
 			Key(app3, kUp);  // Entlassen
 			Key(app3, kEnter);
-			Dialog(app3, "dismiss", 0);
 			CHECK(host.console.empty() && host.dialogTag == "info");
 			host.forms = { { "TGAH_TerminalSystemQuest", 0x0A000884 }, { "TGAH_Companions", 0x0A000883 } };
 		}
