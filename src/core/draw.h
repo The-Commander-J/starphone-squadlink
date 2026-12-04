@@ -13,10 +13,21 @@ namespace Squad
 {
 	using Prompts = std::vector<std::pair<std::string, std::string>>;  // key help: (key, label)
 
+	// line icons in front of the member commands
+	enum class Glyph
+	{
+		kNone,
+		kSummon,
+		kFollow,
+		kHold,
+		kInventory
+	};
+
 	struct Button
 	{
 		std::string label;
 		bool        enabled = true, danger = false, good = false;
+		Glyph       glyph = Glyph::kNone;
 	};
 
 	struct Row

@@ -893,7 +893,11 @@ namespace Squad
 				if (m_menu) {
 					s.menu.open = true;
 					s.menu.title = m->name;
-					for (const auto& it : MemberItems(*m)) s.menu.items.push_back({ it.label, it.enabled, it.danger, it.good });
+					for (const auto& it : MemberItems(*m)) {
+						const Glyph g = it.cmd == Cmd::kFollow ? Glyph::kFollow : it.cmd == Cmd::kHold ? Glyph::kHold :
+						                it.cmd == Cmd::kRally ? Glyph::kSummon : it.cmd == Cmd::kInventory ? Glyph::kInventory : Glyph::kNone;
+						s.menu.items.push_back({ it.label, it.enabled, it.danger, it.good, g });
+					}
 					s.menu.sel = std::clamp(m_menuSel, 0, int(s.menu.items.size()) - 1);
 				}
 			}

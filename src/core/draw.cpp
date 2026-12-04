@@ -10,6 +10,93 @@ namespace Squad
 		const Rgb kGreen{ 52, 150, 88 }, kGreenInk{ 79, 194, 122 }, kYellow{ 243, 198, 62 }, kYellowLine{ 184, 150, 47 }, kRed{ 214, 66, 44 },
 			kRedInk{ 255, 106, 85 }, kGrey{ 74, 82, 94 }, kAvail{ 61, 95, 128 }, kAvailInk{ 143, 180, 217 }, kBlue{ 48, 128, 194 };
 		const Rgb kSelBg{ 32, 52, 44 }, kButton{ 18, 30, 26 }, kButtonLine{ 46, 68, 58 }, kWarn{ 235, 120, 110 }, kPanelBg{ 18, 30, 26 };
+
+		// ---- line icons: drawn on a 24 x 24 grid with one stroke width, so all four look alike ----
+		struct Stroke
+		{
+			enum Kind { kSeg, kArc } kind;
+			float ax, ay, bx, by;  // segment: a to b; arc: centre (ax, ay), radius bx, from angle ay2 to by2
+			float r = 0, a0 = 0, a1 = 0;
+		};
+
+		Stroke Seg(float ax, float ay, float bx, float by) { return { Stroke::kSeg, ax, ay, bx, by }; }
+		// angles in degrees, 0 = right, 90 = down (screen), counted clockwise
+		Stroke Arc(float cx, float cy, float r, float a0, float a1) { return { Stroke::kArc, cx, cy, 0, 0, r, a0, a1 }; }
+
+		float SegDist(float px, float py, float ax, float ay, float bx, float by)
+		{
+			const float dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+			const float t = l > 0 ? std::clamp(((px - ax) * dx + (py - ay) * dy) / l, 0.0f, 1.0f) : 0.0f;
+			const float ex = px - (ax + t * dx), ey = py - (ay + t * dy);
+			return std::sqrt(ex * ex + ey * ey);
+		}
+
+		float StrokeDist(const Stroke& k, float px, float py)
+		{
+			if (k.kind == Stroke::kSeg) return SegDist(px, py, k.ax, k.ay, k.bx, k.by);
+			constexpr float kDeg = 3.14159265f / 180.0f;
+			float a = std::atan2(py - k.ay, px - k.ax) / kDeg;
+			while (a < k.a0) a += 360.0f;
+			while (a >= k.a0 + 360.0f) a -= 360.0f;
+			if (a <= k.a1) return std::fabs(std::hypot(px - k.ax, py - k.ay) - k.r);
+			// past the ends: distance to the nearer end point
+			const float e0x = k.ax + k.r * std::cos(k.a0 * kDeg), e0y = k.ay + k.r * std::sin(k.a0 * kDeg);
+			const float e1x = k.ax + k.r * std::cos(k.a1 * kDeg), e1y = k.ay + k.r * std::sin(k.a1 * kDeg);
+			return std::min(std::hypot(px - e0x, py - e0y), std::hypot(px - e1x, py - e1y));
+		}
+
+		std::vector<Stroke> GlyphStrokes(Glyph a_g)
+		{
+			switch (a_g) {
+			case Glyph::kSummon:
+				// a box, an arrow into its corner, a dashed box where it comes from
+				return { Seg(3, 3, 15, 3), Seg(15, 3, 15, 15), Seg(15, 15, 3, 15), Seg(3, 15, 3, 3),
+					Seg(6.5f, 6.5f, 11.5f, 11.5f), Seg(11.5f, 11.5f, 11.5f, 7.5f), Seg(11.5f, 11.5f, 7.5f, 11.5f),
+					Seg(19, 9, 21, 9), Seg(21, 9, 21, 11), Seg(21, 14.5f, 21, 16.5f), Seg(21, 20, 21, 21), Seg(21, 21, 20, 21),
+					Seg(16.5f, 21, 14.5f, 21), Seg(11, 21, 9, 21), Seg(9, 21, 9, 19) };
+			case Glyph::kFollow:
+				// an arrow down onto three people
+				return { Seg(12, 0.5f, 12, 4.8f), Seg(9.8f, 2.6f, 12, 4.8f), Seg(14.2f, 2.6f, 12, 4.8f),
+					Arc(12, 9.8f, 2.9f, 0, 360), Arc(12, 21.5f, 6, 180, 360),
+					Arc(4.2f, 12, 2.2f, 0, 360), Arc(3.8f, 21.5f, 3.8f, 180, 262),
+					Arc(19.8f, 12, 2.2f, 0, 360), Arc(20.2f, 21.5f, 3.8f, 278, 360) };
+			case Glyph::kHold:
+				// a map pin with a person in it
+				return { Arc(12, 9.5f, 7.5f, 145, 395), Seg(5.87f, 13.83f, 12, 22.5f), Seg(18.13f, 13.83f, 12, 22.5f),
+					Arc(12, 7.6f, 1.9f, 0, 360), Arc(12, 14.2f, 3.6f, 180, 360) };
+			case Glyph::kInventory:
+				// a crate seen from the corner
+				return { Seg(12, 2, 21, 7), Seg(21, 7, 21, 17), Seg(21, 17, 12, 22), Seg(12, 22, 3, 17), Seg(3, 17, 3, 7),
+					Seg(3, 7, 12, 2), Seg(3, 7, 12, 12), Seg(21, 7, 12, 12), Seg(12, 12, 12, 22) };
+			default: return {};
+			}
+		}
+
+		// the icon in a box of a_size pixels at x, y (anti-aliased, 4 x 4 samples a pixel)
+		void DrawGlyph(Canvas& c, Glyph a_g, int x, int y, int a_size, Rgb a_c)
+		{
+			const auto strokes = GlyphStrokes(a_g);
+			if (strokes.empty() || a_size < 6) return;
+			const float k = 24.0f / float(a_size);
+			const float hw = std::max(1.0f, 0.6f * k);  // half the stroke in grid units (2 of 24; never thinner than ~1.2 px)
+			for (int j = 0; j < a_size; ++j) {
+				for (int i = 0; i < a_size; ++i) {
+					int hits = 0;
+					for (int sy = 0; sy < 4; ++sy) {
+						for (int sx = 0; sx < 4; ++sx) {
+							const float gx = (float(i) + (float(sx) + 0.5f) / 4.0f) * k, gy = (float(j) + (float(sy) + 0.5f) / 4.0f) * k;
+							for (const Stroke& st : strokes) {
+								if (StrokeDist(st, gx, gy) <= hw) {
+									++hits;
+									break;
+								}
+							}
+						}
+					}
+					if (hits) c.Fill(x + i, y + j, 1, 1, a_c, float(hits) / 16.0f);
+				}
+			}
+		}
 		const Rgb kTitleGreen{ 62, 168, 100 };
 
 		// the size everything scales with: the shorter side, on a landscape screen at most as if it were 1332 wide (a
@@ -598,7 +685,7 @@ namespace Squad
 			if (v.menu.open) {
 				c.Fill(px, py, pw, ph, Rgb{ 0, 0, 0 }, 0.55f);
 				const float mf = 19.0f * s;
-				const int   ih = int(42 * s), mw = std::min(int(330 * s), pw);
+				const int   ih = int(42 * s), mw = std::min(int(360 * s), pw);
 				const int   mh = int(36 * s) + int(v.menu.items.size()) * ih + int(10 * s);
 				const int   mx = g.pad + listW - int(10 * s);
 				int         my = selY >= 0 ? selY + int(rowH * 0.8f) : py;
@@ -606,7 +693,8 @@ namespace Squad
 				c.Fill(mx, my, mw, mh, Rgb{ 17, 31, 26 });
 				c.Frame(mx, my, mw, mh, 2, kInk);
 				c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 15.0f * s, mw - int(36 * s)), 15.0f * s, kDim);
-				int iy = my + int(36 * s);
+				int        iy = my + int(36 * s);
+				const bool glyphs = std::any_of(v.menu.items.begin(), v.menu.items.end(), [](const Button& b) { return b.glyph != Glyph::kNone; });
 				for (int k = 0; k < int(v.menu.items.size()); ++k) {
 					const Button& b = v.menu.items[std::size_t(k)];
 					if (k == v.menu.sel) {
@@ -614,7 +702,9 @@ namespace Squad
 						c.Frame(mx + 2, iy, mw - 4, ih, 2, kInk);
 					}
 					const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : b.good ? kGreenInk : kInk;
-					c.Text(mx + int(18 * s), iy + int(10 * s), c.Fit(b.label, mf, mw - int(36 * s)), mf, ink);
+					const int gs = int(24 * s), gx = mx + int(18 * s), tx = gx + (glyphs ? gs + int(12 * s) : 0);
+					if (b.glyph != Glyph::kNone) DrawGlyph(c, b.glyph, gx, iy + (ih - gs) / 2, gs, ink);
+					c.Text(tx, iy + int(10 * s), c.Fit(b.label, mf, mx + mw - int(18 * s) - tx), mf, ink);
 					iy += ih;
 				}
 			}
@@ -627,12 +717,15 @@ namespace Squad
 			c.Fill(mx, my, mw, mh, Rgb{ 17, 31, 26 });
 			c.Frame(mx, my, mw, mh, 2, kInk);
 			c.Text(mx + int(18 * s), my + int(12 * s), c.Fit(v.menu.title, 16.0f * s, mw - int(36 * s)), 16.0f * s, kDim);
-			int iy = my + int(40 * s);
+			int        iy = my + int(40 * s);
+			const bool glyphs = std::any_of(v.menu.items.begin(), v.menu.items.end(), [](const Button& b) { return b.glyph != Glyph::kNone; });
 			for (int k = 0; k < int(v.menu.items.size()); ++k) {
 				const Button& b = v.menu.items[std::size_t(k)];
 				if (k == v.menu.sel) Sel(c, g, mx + 2, iy, mw - 4, ih);
 				const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : b.good ? kGreenInk : kInk;
-				c.Text(mx + int(18 * s), iy + int(10 * s), c.Fit(b.label, mf, mw - int(36 * s)), mf, ink);
+				const int gs = int(24 * s), gx = mx + int(18 * s), tx = gx + (glyphs ? gs + int(12 * s) : 0);
+				if (b.glyph != Glyph::kNone) DrawGlyph(c, b.glyph, gx, iy + (ih - gs) / 2, gs, ink);
+				c.Text(tx, iy + int(10 * s), c.Fit(b.label, mf, mx + mw - int(18 * s) - tx), mf, ink);
 				iy += ih;
 			}
 		}
