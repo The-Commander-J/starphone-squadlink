@@ -198,12 +198,37 @@ namespace Squad
 			return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 		}
 
+		// the phone's status bar over a canvas page (StarPhone Pro Max src/ui.cpp StatusBar): the canvas gets the screen
+		// under it, so from our height the screen's height and with it the bar's are found
+		int StatusBarHeight(int a_h)
+		{
+			auto bar = [](int a_screenH) {
+				const float H = float(a_screenH);
+				return int(H * 0.018f) + int(std::max(14.0f, H * 0.04f) * 1.45f) + 1;
+			};
+			for (int sh = a_h; sh < a_h * 2 + 64; ++sh)
+				if (sh - bar(sh) >= a_h) return sh - a_h;
+			return 0;
+		}
+
 		const Image& Topo(int W, int H)
 		{
 			static Image img;
 			if (img.w == W && img.h == H) return img;
 			Canvas c(W, H);
-			c.VGradient(0, 0, W, H, kBgTop, kBgBottom);  // the phone's own background colours
+			// the phone's own background (StarPhone Pro Max src/os/gfx.cpp FillBackground), row for row as it lies on the
+			// screen: our picture starts under the status bar, so the gradient and the scan lines (every fourth screen row a
+			// little lighter) are taken at the screen row, not at ours
+			const int top = StatusBarHeight(H), screenH = H + top;
+			auto      mix = [](Rgb a, Rgb b, float t) {
+                return Rgb{ uint8_t(a.r + (b.r - a.r) * t), uint8_t(a.g + (b.g - a.g) * t), uint8_t(a.b + (b.b - a.b) * t) };
+			};
+			for (int y = 0; y < H; ++y) {
+				const int sy = y + top;
+				Rgb       row = mix(kBgTop, kBgBottom, float(sy) / float(screenH - 1));
+				if (sy % 4 == 0) row = mix(row, kInk, 0.025f);
+				c.Fill(0, y, W, 1, row);
+			}
 			const float k = 1.0f / (float(std::max(W, H)) / 5.0f);
 			std::vector<float> f(std::size_t(W) * std::size_t(H));
 			for (int y = 0; y < H; ++y)
@@ -221,8 +246,6 @@ namespace Squad
 					const int   la = int(std::floor(a));
 					if (la != int(std::floor(l)) || la != int(std::floor(t))) c.Fill(x, y, 1, 1, Rgb{ 52, 96, 72 }, la % 5 == 0 ? 0.42f : 0.24f);
 				}
-			// the phone's scan lines (StarPhone Pro Max src/os/gfx.cpp FillBackground): every fourth row a little lighter
-			for (int y = 0; y < H; y += 4) c.Fill(0, y, W, 1, kInk, 0.025f);
 			img = c.Take();
 			return img;
 		}
