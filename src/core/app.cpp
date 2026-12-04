@@ -762,14 +762,14 @@ namespace Squad
 
 		if (m_view == View::kNoCharacter) {
 			MessageScene s;
-			s.header = "Squad Link";
+			s.header = "SquadLink";
 			s.title = T("Kein Charakter geladen", "No character loaded");
 			s.text = T("Lade einen Spielstand, dann zeigt Squad Link deinen Trupp.", "Load a save and Squad Link shows your squad.");
 			s.prompts = { { back, T("Zurück", "Back") } };
 			draw = [s, w, h]() { return DrawMessage(s, w, h); };
 		} else if (m_view == View::kSettings) {
 			SettingsScene s;
-			s.header = "Squad Link";
+			s.header = "SquadLink";
 			s.rows = { { T("Sprache", "Language"), m_settings.language == 1 ? "Deutsch" : "English" },
 				{ T("Zeile auf dem Startbildschirm", "Line on the home screen"), m_settings.widget ? T("An", "On") : T("Aus", "Off") },
 				{ T("Nachricht, wenn jemand kampfunfähig ist", "Message when someone is down"), m_settings.notifyDown ? T("An", "On") : T("Aus", "Off") } };
@@ -780,7 +780,7 @@ namespace Squad
 			draw = [s, w, h]() { return DrawSettings(s, w, h); };
 		} else {
 			SquadScene s;
-			s.header = "Squad Link";
+			s.header = "SquadLink";
 			int active = 0, holding = 0, con[2] = { 0, 0 }, conAll[2] = { 0, 0 };
 			// the squad's members only: the game's combat flag of the player stays set after a fight (first test)
 			bool anyCombat = false;
@@ -884,10 +884,12 @@ namespace Squad
 					if (m->combat) d.hotRow = int(d.rows.size());
 					d.rows.push_back({ "Status", m->combat ? T("Im Kampf", "In combat") : T("In Bereitschaft", "Standing by") });
 				} else {
+					// the same rows as for the squad, so the panel looks the same
 					d.sub = group + kDot + T("nicht im Trupp", "not in the squad");
-					d.condLabel = "Status";
+					d.condLabel = T("Zustand", "Condition");
+					d.rows.push_back({ T("Befehl", "Order"), T("Keiner (nicht im Trupp)", "None (not in the squad)") });
 					d.rows.push_back({ T("Ort", "Place"), m->where.empty() ? T("Unbekannt", "Unknown") : m->where });
-					if (m->locked) d.rows.push_back({ T("Mission", "Mission"), T("Festgelegt, kann nicht mit", "Locked in, cannot come along") });
+					d.rows.push_back({ "Status", m->locked ? T("Für eine Mission festgelegt", "Locked in for a mission") : T("Verfügbar", "Available") });
 				}
 				for (const auto& it : MemberItems(*m)) d.actions.push_back({ it.label, it.enabled, it.danger, it.good });
 				if (m_menu) {

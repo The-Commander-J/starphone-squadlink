@@ -9,7 +9,8 @@ namespace Squad
 	{
 		const Rgb kGreen{ 52, 150, 88 }, kGreenInk{ 79, 194, 122 }, kYellow{ 243, 198, 62 }, kYellowLine{ 184, 150, 47 }, kRed{ 214, 66, 44 },
 			kRedInk{ 255, 106, 85 }, kGrey{ 74, 82, 94 }, kAvail{ 61, 95, 128 }, kAvailInk{ 143, 180, 217 }, kBlue{ 48, 128, 194 };
-		const Rgb kSelBg{ 38, 46, 58 }, kButton{ 24, 30, 38 }, kButtonLine{ 51, 59, 71 }, kWarn{ 235, 120, 110 }, kPanelBg{ 23, 28, 36 };
+		const Rgb kSelBg{ 32, 52, 44 }, kButton{ 18, 30, 26 }, kButtonLine{ 46, 68, 58 }, kWarn{ 235, 120, 110 }, kPanelBg{ 18, 30, 26 };
+		const Rgb kTitleGreen{ 62, 168, 100 };
 
 		// the size everything scales with: the shorter side, on a landscape screen at most as if it were 1332 wide (a
 		// nearly square screen keeps the proportions of 1332 x 737 and gets more room for the lists)
@@ -52,7 +53,11 @@ namespace Squad
 			const int   hy = int(float(g.H) * 0.018f);
 			const float cf = g.hf * 0.45f;
 			const int   rw = a_right.empty() ? 0 : c.TextWidth(a_right, cf);
-			c.Text(g.pad, hy, c.Fit(a_title, g.hf, g.W - 2 * g.pad - rw - (rw ? int(30 * g.s) : 0)), g.hf, kInk);
+			const std::string title = c.Fit(a_title, g.hf, g.W - 2 * g.pad - rw - (rw ? int(30 * g.s) : 0));
+			if (title == "SquadLink") {  // the app's name: "Link" in green
+				const int x = g.pad + c.Text(g.pad, hy, "Squad", g.hf, kInk);
+				c.Text(x, hy, "Link", g.hf, kTitleGreen);
+			} else c.Text(g.pad, hy, title, g.hf, kInk);
 			if (!a_right.empty()) c.Text(g.W - g.pad - rw, hy + int(g.hf * 0.45f), a_right, cf, kDim);
 			const int sy = hy + int(g.hf * 1.22f), sw = std::max(8, int(Ref(g.W, g.H)) / 22);
 			for (int i = 0; i < 4; ++i) c.Fill(g.pad + i * sw, sy, sw, std::max(3, g.H / 260), kStripe[i]);
@@ -91,7 +96,49 @@ namespace Squad
 		}
 
 
-		void Begin(Canvas& c) { c.VGradient(0, 0, c.W(), c.H(), kBgTop, kBgBottom); }
+		// a dark green topographic map: contour lines of a smooth noise field (made once per screen size)
+		float Noise(float x, float y)
+		{
+			auto h = [](int i, int j) {
+				uint32_t n = uint32_t(i) * 374761393u + uint32_t(j) * 668265263u;
+				n = (n ^ (n >> 13)) * 1274126177u;
+				return float((n ^ (n >> 16)) & 0xFFFF) / 65535.0f;
+			};
+			const int   i = int(std::floor(x)), j = int(std::floor(y));
+			const float fx = x - float(i), fy = y - float(j);
+			const float u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+			const float a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), d = h(i + 1, j + 1);
+			return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+		}
+
+		const Image& Topo(int W, int H)
+		{
+			static Image img;
+			if (img.w == W && img.h == H) return img;
+			Canvas c(W, H);
+			c.VGradient(0, 0, W, H, Rgb{ 9, 17, 14 }, Rgb{ 13, 24, 19 });
+			const float k = 1.0f / (float(std::max(W, H)) / 5.0f);
+			std::vector<float> f(std::size_t(W) * std::size_t(H));
+			for (int y = 0; y < H; ++y)
+				for (int x = 0; x < W; ++x) {
+					const float fx = float(x) * k, fy = float(y) * k;
+					f[std::size_t(y) * std::size_t(W) + std::size_t(x)] =
+						Noise(fx, fy) * 0.6f + Noise(fx * 2.1f + 7.3f, fy * 2.1f + 1.7f) * 0.3f + Noise(fx * 4.3f + 3.1f, fy * 4.3f + 9.2f) * 0.1f;
+				}
+			// a line where the field crosses a level (every 1/14); every fifth level a little brighter
+			for (int y = 1; y < H; ++y)
+				for (int x = 1; x < W; ++x) {
+					const float a = f[std::size_t(y) * std::size_t(W) + std::size_t(x)] * 14.0f;
+					const float l = f[std::size_t(y) * std::size_t(W) + std::size_t(x - 1)] * 14.0f;
+					const float t = f[std::size_t(y - 1) * std::size_t(W) + std::size_t(x)] * 14.0f;
+					const int   la = int(std::floor(a));
+					if (la != int(std::floor(l)) || la != int(std::floor(t))) c.Fill(x, y, 1, 1, Rgb{ 40, 78, 58 }, la % 5 == 0 ? 0.55f : 0.32f);
+				}
+			img = c.Take();
+			return img;
+		}
+
+		void Begin(Canvas& c) { c.Cover(Topo(c.W(), c.H()), 0, 0, c.W(), c.H()); }
 
 		// wrapped lines of a text; returns the y after them (a_maxLines < 0: no limit)
 		int Para(Canvas& c, int x, int y, int w, const std::string& t, float f, Rgb col, int a_maxLines = 40)
@@ -187,10 +234,10 @@ namespace Squad
 		// wounded, red and racing when critical, a flat line when down; grey and flat for members not in the squad
 		void Monitor(Canvas& c, int x, int y, int w, int h, const Detail& d, float s)
 		{
-			c.Fill(x, y, w, h, Rgb{ 14, 18, 24 });
-			c.Frame(x, y, w, h, 1, Rgb{ 42, 49, 60 });
-			for (int gx = x + int(24 * s); gx < x + w; gx += int(24 * s)) c.Fill(gx, y + 1, 1, h - 2, Rgb{ 24, 30, 38 });
-			for (int gy = y + int(24 * s); gy < y + h; gy += int(24 * s)) c.Fill(x + 1, gy, w - 2, 1, Rgb{ 24, 30, 38 });
+			c.Fill(x, y, w, h, Rgb{ 8, 16, 13 });
+			c.Frame(x, y, w, h, 1, Rgb{ 40, 62, 52 });
+			for (int gx = x + int(24 * s); gx < x + w; gx += int(24 * s)) c.Fill(gx, y + 1, 1, h - 2, Rgb{ 20, 36, 29 });
+			for (int gy = y + int(24 * s); gy < y + h; gy += int(24 * s)) c.Fill(x + 1, gy, w - 2, 1, Rgb{ 20, 36, 29 });
 			const bool flat = !d.active || d.cond == Condition::kDown;
 			Rgb        col = !d.active ? kGrey : CondInk(d.cond);
 			if (d.active && d.cond == Condition::kNominal && d.combat) col = Rgb{ 243, 160, 62 };
@@ -235,11 +282,14 @@ namespace Squad
 			if (h > int(40 * s)) {
 				const float f = 17.0f * s;
 				const float since = std::fmod(float(w - 4) + shift - period * 0.25f, period) / period;  // 0 just after a beat
-				const int   r = int((flat ? 5.0f : since < 0.12f ? 7.5f : 6.0f) * s);
-				const int   hx = x + int(10 * s) + r, hy = y + int(10 * s) + r;
+				// the heart grows from its own centre right after a beat and settles again
+				const float beat = flat ? 0.0f : std::exp(-since * 14.0f);
+				const float rmax = 8.0f * s;
+				const int   r = std::max(2, int((flat ? 5.0f : 6.0f + 2.0f * beat) * s));
+				const int   hx = x + int(10 * s) + int(rmax), hy = y + int(10 * s) + int(rmax * 0.55f);
 				// two circles and a triangle
 				const float rr = float(r);
-				for (int yy = -r; yy <= int(rr * 1.2f); ++yy)
+				for (int yy = -r; yy <= int(rr * 1.2f); ++yy)  // the shape spans -r .. 1.15 r around hy
 					for (int xx = -r - 1; xx <= r + 1; ++xx) {
 						const float fx = float(xx), fy = float(yy), cr = rr * 0.56f;
 						const bool  left = (fx + rr * 0.5f) * (fx + rr * 0.5f) + (fy + rr * 0.1f) * (fy + rr * 0.1f) <= cr * cr;
@@ -252,7 +302,7 @@ namespace Squad
 					const int shown = int(std::lround(bpm + 3.0f * std::sin(float(d.phase) * 0.07f + hash(id, 10) * 6.0f)));
 					num = std::to_string(shown);
 				}
-				c.Text(hx + r + int(10 * s), y + int(6 * s), num + (flat ? "" : " BPM"), f, col);
+				c.Text(hx + int(rmax) + int(10 * s), y + int(6 * s), num + (flat ? "" : " BPM"), f, col);
 			}
 		}
 
@@ -418,15 +468,15 @@ namespace Squad
 		const Detail& d = v.detail;
 		if (g.wide && d.show) {
 			const int px = g.pad + listW + int(30 * s), pw = W - g.pad - px, py = areaTop - int(44 * s) + int(6 * s), ph = areaBottom - py;
-			c.Fill(px, py, pw, ph, kPanelBg);
+			c.Fill(px, py, pw, ph, kPanelBg, 0.82f);  // the map shows through a little
 			const Rgb edge = d.active ? (d.cond == Condition::kCritical || d.cond == Condition::kDown ? kRed : kBlue) : kAvail;
 			c.Fill(px, py, std::max(3, int(4 * s)), ph, edge);
 			// the avatar top left, the name and a heart monitor right of it, the facts under it
 			int aw = 0, ah = 0;
 			AvatarSize(W, H, aw, ah);
 			if (aw > pw * 2 / 5) aw = pw * 2 / 5, ah = aw * 5 / 4;  // a narrow panel: room for the name and the monitor
-			const int rowsH = (d.condLabel.empty() ? 0 : int(66 * s)) + int(d.rows.size()) * int(32 * s) + int(24 * s) +
-			                  (pw < int(440 * s) ? int(108 * s) : 0);  // narrow: the name above, the health segments on a line
+			const int rowsH = (d.condLabel.empty() ? 0 : int(42 * s)) + int(d.rows.size()) * int(32 * s) + int(24 * s) +
+			                  (pw < int(440 * s) ? int(72 * s) : 0);  // narrow: the name above
 			if (int(16 * s) + ah + rowsH > ph) {  // a low panel: a smaller avatar
 				const int fit = std::max(int(80 * s), ph - rowsH - int(16 * s));
 				aw = aw * fit / ah, ah = fit;
@@ -441,8 +491,8 @@ namespace Squad
 			}
 			if (!d.avatar.Empty()) c.Cover(d.avatar, ax, ay, aw, ah);
 			else {
-				c.VGradient(ax, ay, aw, ah, Rgb{ 42, 51, 64 }, Rgb{ 21, 26, 33 });
-				c.TextCentered(ax + aw / 2, ay + ah / 2 - int(ah / 6), d.initials, float(ah) * 0.27f, Rgb{ 93, 103, 117 });
+				c.VGradient(ax, ay, aw, ah, Rgb{ 32, 50, 43 }, Rgb{ 15, 25, 21 });
+				c.TextCentered(ax + aw / 2, ay + ah / 2 - int(ah / 6), d.initials, float(ah) * 0.27f, Rgb{ 86, 112, 100 });
 			}
 			const bool hot = d.active && d.combat;
 			c.Frame(ax, ay, aw, ah, hot ? 2 : 1, hot ? CondColor(d.cond) : Rgb{ 58, 67, 80 });
@@ -455,28 +505,27 @@ namespace Squad
 				c.Text(tx, ty, c.Fit(d.sub, 17.0f * s, tw), 17.0f * s, kDim);
 				ty += int(32 * s);
 			}
-			if (tw > int(60 * s) && ay + ah - ty > int(50 * s)) Monitor(c, tx, ty, tw, ay + ah - ty, d, s);
+			// the monitor, and the health bar under it, flush with the avatar's bottom
+			{
+				const int segs = 16, gapS = std::max(2, int(3 * s)), barH = int(13 * s), barY = ay + ah - barH;
+				const int segW = (tw - (segs - 1) * gapS) / segs, barW = segW * segs + (segs - 1) * gapS;
+				if (tw > int(60 * s) && barY - int(6 * s) - ty > int(50 * s)) Monitor(c, tx, ty, barW, barY - int(6 * s) - ty, d, s);
+				const int on = !d.active || d.health < 0 || d.cond == Condition::kDown ? 0
+				             : std::clamp(int(std::ceil(d.health * float(segs) - 0.01f)), 1, segs);
+				for (int k = 0; k < segs; ++k) c.Fill(tx + k * (segW + gapS), barY, segW, barH, k < on ? CondColor(d.cond) : Rgb{ 36, 46, 44 });
+			}
 
 			// the facts across the panel
 			const int fx = ax, fw = px + pw - fx - int(20 * s);
 			ty = ay + ah + int(20 * s);
 			const float lf = 17.0f * s, vf = 20.0f * s;
-			int         lw = 0;
+			int         lw = c.TextWidth("Entfernung", lf);  // the longest label: the values line up for everyone
 			for (const auto& [label, value] : d.rows) lw = std::max(lw, c.TextWidth(label, lf));
 			if (!d.condLabel.empty()) lw = std::max(lw, c.TextWidth(d.condLabel, lf));
 			lw = std::min(lw + int(24 * s), fw / 2);
 			if (!d.condLabel.empty()) {
 				c.Text(fx, ty + int(3 * s), c.Fit(d.condLabel, lf, lw - int(6 * s)), lf, kDim);
 				const int cw = Chip(c, fx + lw + ChipWidth(c, d.chip, 15.0f * s), ty, d.chip, d.cond, d.active, false, 15.0f * s);
-				if (d.active && d.health >= 0) {
-					const int  segs = 10;
-					const bool below = fx + fw - (fx + lw + cw + int(16 * s)) < segs * int(12 * s);
-					if (below) ty += int(36 * s);
-					const int sx = below ? fx + lw : fx + lw + cw + int(16 * s), avail = fx + fw - sx;
-					const int sw = std::max(4, std::min(int(26 * s), avail / segs - int(3 * s))), sh = int(12 * s), sy = ty + int(8 * s);
-					const int on = d.cond == Condition::kDown ? 0 : std::clamp(int(std::ceil(d.health * float(segs) - 0.01f)), 1, segs);
-					for (int k = 0; k < segs; ++k) c.Fill(sx + k * (sw + int(3 * s)), sy, sw, sh, k < on ? CondColor(d.cond) : Rgb{ 42, 49, 60 });
-				}
 				ty += int(42 * s);
 			}
 			for (int k = 0; k < int(d.rows.size()); ++k) {
