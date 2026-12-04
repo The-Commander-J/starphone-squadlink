@@ -53,6 +53,7 @@ namespace Squad
 	struct Config
 	{
 		std::vector<std::string>           constellation;  // names (any case)
+		std::vector<std::string>           robots = { "Vasco" };  // [status] robots: a core monitor instead of the heart
 		std::map<std::string, std::string> commands;       // "follow" = one member, "follow_all" = the whole squad
 		std::string                        lockedAv = "COM_PQ_LockedIn";
 		int                                version = 0;  // [general] version of the file (kConfigVersion when written now)
@@ -62,6 +63,7 @@ namespace Squad
 		static std::string DefaultText();                // the file written when there is none
 
 		bool IsConstellation(const std::string& a_name) const;
+		bool IsRobot(const std::string& a_name) const;
 		struct Target
 		{
 			uint32_t    id = 0;

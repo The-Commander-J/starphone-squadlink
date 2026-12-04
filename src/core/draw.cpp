@@ -232,12 +232,69 @@ namespace Squad
 
 		// a heart monitor: a moving ECG trace, calm and green on stand-by, faster and higher in combat, yellow when
 		// wounded, red and racing when critical, a flat line when down; grey and flat for members not in the squad
+		// for robots: the power core on an oscilloscope. A clean sine on stand-by, faster and higher in combat, rippled
+		// when damaged, noisy with drop-outs when critical, a flat line and OFFLINE when down.
+		void CoreScope(Canvas& c, int x, int y, int w, int h, const Detail& d, float s)
+		{
+			const bool flat = !d.active || d.cond == Condition::kDown;
+			Rgb        col = !d.active ? kGrey : d.cond == Condition::kNominal ? Rgb{ 90, 200, 230 } : CondInk(d.cond);
+			if (d.active && d.cond == Condition::kNominal && d.combat) col = Rgb{ 243, 160, 62 };
+			auto noise = [](int a, int b) {
+				uint32_t n = uint32_t(a) * 374761393u + uint32_t(b) * 668265263u;
+				n = (n ^ (n >> 13)) * 1274126177u;
+				return float((n ^ (n >> 16)) & 0xFFFF) / 32767.5f - 1.0f;
+			};
+			float cycles = 3.0f, amp = 0.35f, ripple = 0.0f, jitter = 0.0f;
+			if (d.active) {
+				if (d.cond == Condition::kCaution) ripple = 0.25f, amp = 0.42f;
+				if (d.cond == Condition::kCritical) ripple = 0.3f, jitter = 0.18f, amp = 0.5f;
+				if (d.combat) cycles = 5.0f, amp += 0.2f;
+			}
+			const float t = float(d.phase) * 0.1f;  // seconds
+			const int   mid = y + h * 3 / 5, th = std::max(2, int(2.5f * s));
+			int         lastY = -1;
+			for (int i = 0; i < w - 4; ++i) {
+				const float u = float(i) / float(w);
+				float       v = 0;
+				if (!flat) {
+					v = std::sin((u * cycles - t * 0.8f) * 6.2832f) + ripple * std::sin((u * cycles * 7.0f - t * 3.1f) * 6.2832f);
+					if (jitter > 0) {
+						v += jitter * noise(i / 3, d.phase);
+						if (noise(i / 25, d.phase / 3) > 0.75f) v = 0;  // drop-outs
+					}
+				}
+				const int py = mid - int(v * amp * float(h) * 0.45f);
+				const int y0 = lastY < 0 ? py : std::min(lastY, py), y1 = lastY < 0 ? py : std::max(lastY, py);
+				c.Fill(x + 2 + i, y0 - th / 2, 1, y1 - y0 + th, col, 0.35f + 0.65f * u);
+				lastY = py;
+			}
+			// a chip symbol and the core's output, top left
+			if (h > int(40 * s)) {
+				const int r = int(7 * s), cx = x + int(10 * s) + r, cy = y + int(10 * s) + r / 2;
+				c.Frame(cx - r, cy - r, 2 * r, 2 * r, std::max(1, int(2 * s)), col);
+				c.Fill(cx - r / 3, cy - r / 3, 2 * (r / 3) + 1, 2 * (r / 3) + 1, col);
+				for (int k = -1; k <= 1; ++k) {
+					const int o = k * r / 2, p = std::max(1, int(1.5f * s)), l = int(3 * s);
+					c.Fill(cx + o, cy - r - l, p, l, col), c.Fill(cx + o, cy + r, p, l, col);
+					c.Fill(cx - r - l, cy + o, l, p, col), c.Fill(cx + r, cy + o, l, p, col);
+				}
+				std::string label = "OFFLINE";
+				if (!flat) {
+					const float pct = d.health >= 0 ? d.health * 100.0f : 100.0f;
+					const int   shown = std::clamp(int(std::lround(pct + (d.combat ? 1.5f : 0.6f) * std::sin(float(d.phase) * 0.23f))), 0, 100);
+					label = "CORE " + std::to_string(shown) + " %";
+				}
+				c.Text(cx + r + int(12 * s), y + int(6 * s), label, 17.0f * s, col);
+			}
+		}
+
 		void Monitor(Canvas& c, int x, int y, int w, int h, const Detail& d, float s)
 		{
 			c.Fill(x, y, w, h, Rgb{ 8, 16, 13 });
 			c.Frame(x, y, w, h, 1, Rgb{ 40, 62, 52 });
 			for (int gx = x + int(24 * s); gx < x + w; gx += int(24 * s)) c.Fill(gx, y + 1, 1, h - 2, Rgb{ 20, 36, 29 });
 			for (int gy = y + int(24 * s); gy < y + h; gy += int(24 * s)) c.Fill(x + 1, gy, w - 2, 1, Rgb{ 20, 36, 29 });
+			if (d.robot) return CoreScope(c, x, y, w, h, d, s);
 			const bool flat = !d.active || d.cond == Condition::kDown;
 			Rgb        col = !d.active ? kGrey : CondInk(d.cond);
 			if (d.active && d.cond == Condition::kNominal && d.combat) col = Rgb{ 243, 160, 62 };

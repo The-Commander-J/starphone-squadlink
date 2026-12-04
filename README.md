@@ -6,7 +6,7 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
 - Alle aktiven Follower, getrennt nach **Constellation** und **Crew**, mit Zustand statt Zahlen:
   **NOMINAL** (grün, über 60 % Lebenspunkte), **CAUTION** (gelb, 30–60 %), **CRITICAL** (rot, unter 30 %),
   **DOWN** (kampfunfähig)
-- Topografischer, grünlicher Hintergrund; Herzmonitor (EKG) mit Puls neben dem Avatar, Lebensleiste darunter: ruhig und grün in Bereitschaft, schneller und höher im Kampf, gelb verwundet, rot kritisch, Nulllinie bei kampfunfähig
+- Topografischer, grünlicher Hintergrund; Herzmonitor (EKG) mit Puls neben dem Avatar, Lebensleiste darunter (Roboter wie Vasco: Oszilloskop des Energiekerns, INI `[status] robots`): ruhig und grün in Bereitschaft, schneller und höher im Kampf, gelb verwundet, rot kritisch, Nulllinie bei kampfunfähig
 - Kampfstatus für jeden Follower und für dich (oben rechts grün **STAND-BY** oder rot **IM KAMPF** mit Warndreieck)
 - Darunter alle **verfügbaren** Mitglieder, die du schon angeheuert oder rekrutiert hast, mit Ort, auch auf
   Außenposten oder anderen Schiffen; für eine Mission

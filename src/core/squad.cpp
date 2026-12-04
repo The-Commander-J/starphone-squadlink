@@ -104,6 +104,8 @@ namespace Squad
 			   "[status]\n"
 			   "; Wert (Actor Value), der zeigt, dass ein Begleiter fuer eine Mission festgelegt ist\n"
 			   "locked_av = COM_PQ_LockedIn\n"
+			   "; Roboter: statt des EKGs ein Oszilloskop ihres Energiekerns, mit ; getrennt\n"
+			   "robots = Vasco\n"
 			   "\n"
 			   "[commands]\n"
 			   "rally = {id}.moveto player\n"
@@ -142,12 +144,23 @@ namespace Squad
 					if (!Trim(n).empty()) constellation.push_back(Trim(n));
 			} else if (section == "general" && key == "version") {
 				version = std::atoi(value.c_str());
+			} else if (section == "status" && key == "robots") {
+				robots.clear();
+				for (const auto& n : Split(value, ';'))
+					if (!Trim(n).empty()) robots.push_back(Trim(n));
 			} else if (section == "status" && key == "locked_av") {
 				lockedAv = value;
 			} else if (section == "commands") {
 				commands[key] = value;
 			}
 		}
+	}
+
+	bool Config::IsRobot(const std::string& a_name) const
+	{
+		for (const auto& n : robots)
+			if (IEquals(n, Trim(a_name))) return true;
+		return false;
 	}
 
 	bool Config::IsConstellation(const std::string& a_name) const

@@ -864,6 +864,7 @@ namespace Squad
 				d.show = true;
 				d.phase = m_anim;
 				d.seed = m->id;
+				d.robot = m_config.IsRobot(m->name);
 				d.name = m->name;
 				d.initials = Initials(m->name);
 				int aw = 0, ah = 0;

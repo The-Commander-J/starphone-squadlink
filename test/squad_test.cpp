@@ -260,6 +260,10 @@ namespace
 		Key(app, kDown);  // Sarah Morgan: avatars\sarah.png
 		CHECK(app.SelectedId() == 0x5986);
 		Save(host, "squad_1b_avatar_de.png");
+		Key(app, kDown);  // Vasco: a robot, the core monitor
+		CHECK(app.SelectedId() == 0x7001);
+		Save(host, "squad_1c_robot_de.png");
+		Key(app, kUp);
 		Key(app, kUp);
 		Key(app, kUp);
 
