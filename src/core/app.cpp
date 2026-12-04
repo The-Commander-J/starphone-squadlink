@@ -885,7 +885,7 @@ namespace Squad
 					// the same rows as for the squad, so the panel looks the same
 					d.sub = group;
 					d.condLabel = T("Zustand", "Condition");
-					d.rows.push_back({ T("Befehl", "Order"), T("Keiner (nicht im Trupp)", "None (not in the squad)") });
+					d.rows.push_back({ T("Befehl", "Order"), T("Keiner", "None") });
 					d.rows.push_back({ T("Ort", "Place"), m->where.empty() ? T("Unbekannt", "Unknown") : m->where });
 					d.rows.push_back({ "Status", m->locked ? T("Für eine Mission festgelegt", "Locked in for a mission") : T("Verfügbar", "Available") });
 				}

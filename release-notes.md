@@ -10,5 +10,6 @@ StarPhone Squad Link: dein Trupp auf dem StarPhone Pro Max.
 - Avatarbilder, Nachricht und Startbildschirm-Zeile bei kampfunfähigen Mitgliedern
 - English / Deutsch (Englisch voreingestellt), Einstellungen direkt in der App (Zahnrad)
 - Layout passt sich auch fast quadratischen Handy-Bildschirmen an
+- Hintergrund im Stil des Handys mit dezenter grüner Topografie und Scanlines
 
 Installation: ZIP in den Starfield-Ordner entpacken oder mit MO2 / Vortex installieren.

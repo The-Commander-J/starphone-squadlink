@@ -116,7 +116,7 @@ namespace Squad
 			static Image img;
 			if (img.w == W && img.h == H) return img;
 			Canvas c(W, H);
-			c.VGradient(0, 0, W, H, Rgb{ 9, 17, 14 }, Rgb{ 13, 24, 19 });
+			c.VGradient(0, 0, W, H, kBgTop, kBgBottom);  // the phone's own background colours
 			const float k = 1.0f / (float(std::max(W, H)) / 5.0f);
 			std::vector<float> f(std::size_t(W) * std::size_t(H));
 			for (int y = 0; y < H; ++y)
@@ -132,10 +132,10 @@ namespace Squad
 					const float l = f[std::size_t(y) * std::size_t(W) + std::size_t(x - 1)] * 14.0f;
 					const float t = f[std::size_t(y - 1) * std::size_t(W) + std::size_t(x)] * 14.0f;
 					const int   la = int(std::floor(a));
-					if (la != int(std::floor(l)) || la != int(std::floor(t))) c.Fill(x, y, 1, 1, Rgb{ 40, 78, 58 }, la % 5 == 0 ? 0.55f : 0.32f);
+					if (la != int(std::floor(l)) || la != int(std::floor(t))) c.Fill(x, y, 1, 1, Rgb{ 52, 96, 72 }, la % 5 == 0 ? 0.42f : 0.24f);
 				}
-			// the phone's scanlines, faint: every third row a little darker
-			for (int y = 0; y < H; y += 3) c.Fill(0, y, W, 1, Rgb{ 0, 0, 0 }, 0.22f);
+			// the phone's scan lines (StarPhone Pro Max src/os/gfx.cpp FillBackground): every fourth row a little lighter
+			for (int y = 0; y < H; y += 4) c.Fill(0, y, W, 1, kInk, 0.025f);
 			img = c.Take();
 			return img;
 		}
@@ -528,7 +528,7 @@ namespace Squad
 		if (g.wide && d.show) {
 			const int px = g.pad + listW + int(30 * s), pw = W - g.pad - px, py = areaTop - int(44 * s) + int(6 * s), ph = areaBottom - py;
 			c.Fill(px, py, pw, ph, kPanelBg, 0.82f);  // the map shows through a little
-			const Rgb edge = d.active ? (d.cond == Condition::kCritical || d.cond == Condition::kDown ? kRed : kBlue) : kAvail;
+			const Rgb edge = d.active && (d.cond == Condition::kCritical || d.cond == Condition::kDown) ? kRed : kYellow;  // yellow, red when critical
 			c.Fill(px, py, std::max(3, int(4 * s)), ph, edge);
 			// the avatar top left, the name and a heart monitor right of it, the facts under it
 			int aw = 0, ah = 0;
