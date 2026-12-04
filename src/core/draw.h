@@ -92,7 +92,8 @@ namespace Squad
 		std::string                                      header;
 		std::vector<std::pair<std::string, std::string>> rows;  // label, value
 		int                                              sel = 0;
-		int                                              actionRow = -1;  // a row that runs something (no ‹ › around the value)
+		int                                              actionRow = -1;
+		std::vector<std::string>                         hints;  // per row: what it does (under the rows, for the selected one)  // a row that runs something (no ‹ › around the value)
 		std::string                                      note;
 		Prompts                                          prompts;
 	};

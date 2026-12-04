@@ -781,8 +781,15 @@ namespace Squad
 			SettingsScene s;
 			s.header = "SquadLink";
 			s.rows = { { T("Sprache", "Language"), m_settings.language == 1 ? "Deutsch" : "English" },
-				{ T("Zeile auf dem Startbildschirm", "Line on the home screen"), m_settings.widget ? T("An", "On") : T("Aus", "Off") },
-				{ T("Nachricht, wenn jemand kampfunfähig ist", "Message when someone is down"), m_settings.notifyDown ? T("An", "On") : T("Aus", "Off") } };
+				{ T("Warnzeile auf dem Startbildschirm", "Warning line on the home screen"), m_settings.widget ? T("An", "On") : T("Aus", "Off") },
+				{ T("Push-Benachrichtigung bei Kampfunfähigkeit", "Push notification when someone is down"), m_settings.notifyDown ? T("An", "On") : T("Aus", "Off") } };
+			s.hints = { T("Sprache der App.", "The app's language."),
+				T("Solange jemand im Trupp kritisch oder kampfunfähig ist, zeigt der Startbildschirm des Handys eine Warnzeile, z. B. „Sam Coe kritisch“. Auch wenn Squad Link nicht offen ist.",
+					"While someone in the squad is critical or down, the phone's home screen shows a warning line, e.g. \"Sam Coe critical\". Even when Squad Link is closed."),
+				T("Einmalige Benachrichtigung des Handys, sobald jemand im Trupp kampfunfähig wird.",
+					"A one-time phone notification as soon as someone in the squad goes down."),
+				T("Die Reparatur aus dem TGAH-Terminal für alle im Trupp: hilft, wenn jemand hängen bleibt oder trotz Befehl nicht mehr folgt.",
+					"The TGAH terminal's repair for everyone in the squad: helps when someone gets stuck or stops following.") };
 			if (FixRow()) {
 				const bool any = std::any_of(m_members.begin(), m_members.end(), [](const Member& m) { return m.active; });
 				s.actionRow = int(s.rows.size());

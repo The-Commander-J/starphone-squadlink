@@ -755,6 +755,11 @@ namespace Squad
 			}
 			y += rh;
 		}
+		if (v.sel >= 0 && v.sel < int(v.hints.size()) && !v.hints[std::size_t(v.sel)].empty()) {
+			const int hy = y + int(10 * s);
+			const int end = Para(c, g.pad + int(4 * s), hy, W - 2 * g.pad - int(8 * s), v.hints[std::size_t(v.sel)], 18.0f * s, kDim, 3);
+			c.Fill(g.pad - int(10 * s), hy - int(2 * s), std::max(2, int(3 * s)), std::max(int(20 * s), end - hy - int(4 * s)), kYellow);
+		}
 		if (!v.note.empty()) Para(c, g.pad, g.promptTop - int(46 * s), W - 2 * g.pad, v.note, 16.0f * s, kDim, 2);
 		DrawPrompts(c, g, v.prompts);
 		return c.Take();

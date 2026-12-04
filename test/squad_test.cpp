@@ -378,6 +378,7 @@ namespace
 		Key(app, kDown);
 		Key(app, kRight);  // home screen line off
 		CHECK(host.widget.empty());
+		Save(host, "squad_4b_settings_hint_de.png");
 		Key(app, kDown);
 		Key(app, kDown);  // fix following (whole squad): runs the TGAH repair for each member
 		host.console.clear();

@@ -16,7 +16,7 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
   - Entlassen (ohne Rückfrage); für Verfügbare: + Trupp, Herbeirufen, Als Hauptbegleiter
 - Entlassen, Anheuern, Position halten und Folgen reparieren rufen dieselben Funktionen auf wie das TGAH-Terminal;
   ohne TGAH fällt die App auf das Folgen-System des Spiels zurück (Entlassen / Anheuern gibt es dann nicht)
-- Avatarbild pro Mitglied (optional), Nachricht und Zeile auf dem Startbildschirm, wenn jemand kampfunfähig ist
+- Avatarbild pro Mitglied (optional), Push-Benachrichtigung und Warnzeile auf dem Startbildschirm, wenn jemand kritisch oder kampfunfähig ist
 - English / Deutsch (Englisch voreingestellt, umschaltbar in den Einstellungen)
 
 Die App ist ein eigenes SFSE-Plugin (`StarPhoneSquadLink.dll`) und nutzt die App-Schnittstelle des Handys
@@ -43,10 +43,10 @@ installiere die ZIP mit MO2 / Vortex als Mod.
 | Befehlsmenü | ↑↓ wählt, Enter führt aus, Rücktaste schließt. *Position halten* und *Folgen* stehen beide oben, der gerade passende zuerst |
 
 Die Liste aktualisiert sich jede Sekunde, solange die App offen ist. Bei weggestecktem Handy prüft sie alle drei
-Sekunden, ob jemand kampfunfähig ist (Nachricht und Zeile auf dem Startbildschirm, beides abschaltbar).
+Sekunden, ob jemand kampfunfähig ist (Push-Benachrichtigung und Warnzeile auf dem Startbildschirm, beides abschaltbar).
 
-**Einstellungen** (Zahnrad rechts neben den Truppbefehlen, oder *Einstellungen > App-Einstellungen* des Handys): Sprache, Zeile auf dem Startbildschirm
-(zeigt z. B. „Sam Coe kritisch“, wenn jemand im Trupp kritisch oder kampfunfähig ist), Nachricht bei kampfunfähig und
+**Einstellungen** (Zahnrad rechts neben den Truppbefehlen, oder *Einstellungen > App-Einstellungen* des Handys): Sprache, Warnzeile auf dem Startbildschirm
+(zeigt z. B. „Sam Coe kritisch“, wenn jemand im Trupp kritisch oder kampfunfähig ist), Push-Benachrichtigung bei Kampfunfähigkeit und
 *Folgen reparieren (ganzer Trupp)*: die Reparatur aus dem TGAH-Terminal für alle im Trupp, wenn jemand hängt oder nicht mehr folgt.
 
 ## Befehle und The Gang's All Here: `StarPhoneSquadLink.ini`
