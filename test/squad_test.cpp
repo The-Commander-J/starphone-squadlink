@@ -378,6 +378,11 @@ namespace
 		Key(app, kDown);
 		Key(app, kRight);  // home screen line off
 		CHECK(host.widget.empty());
+		Key(app, kDown);
+		Key(app, kDown);  // fix following (whole squad): runs the TGAH repair for each member
+		host.console.clear();
+		Key(app, kEnter);
+		CHECK(!host.console.empty() && host.console.front().find("TryStopFollowingFix") != std::string::npos);
 		Save(host, "squad_4_settings_de.png");
 		CHECK(Key(app, kBack) == 0);  // back to the phone's settings
 

@@ -379,7 +379,6 @@ namespace Squad
 			add(Cmd::kRally);
 			add(Cmd::kInventory);
 			if (con && m.id != m_main) add(Cmd::kMain);
-			if (con) add(Cmd::kFix);
 			add(Cmd::kDismiss, true, true);
 		} else {
 			add(Cmd::kHire, !m.locked);
@@ -491,6 +490,7 @@ namespace Squad
 				return 0;
 			}
 			m_settingsFromPhone = ev.target == "settings";
+			m_fixDone = false;
 			m_view = m_settingsFromPhone ? View::kSettings : View::kSquad;
 			m_host.Fetch("crew", "crew");
 			m_host.Roster(m_roster);
@@ -615,6 +615,7 @@ namespace Squad
 					m_view = View::kSettings;
 					m_settingsFromPhone = false;
 					m_settingsSel = 0;
+					m_fixDone = false;
 					m_host.Sound("ok");
 					Redraw();
 					return 1;
@@ -670,16 +671,28 @@ namespace Squad
 		return 1;
 	}
 
+	bool App::FixRow() const { return m_charLoaded && m_config.Has(Cmd::kFix); }
+
 	int App::SettingsKey(int a_key)
 	{
-		constexpr int rows = 3;
+		const int rows = FixRow() ? 4 : 3;
+		if (m_settingsSel >= rows) m_settingsSel = 0;
 		switch (a_key) {
-		case kUp: m_settingsSel = (m_settingsSel + rows - 1) % rows; break;
-		case kDown: m_settingsSel = (m_settingsSel + 1) % rows; break;
+		case kUp: m_settingsSel = (m_settingsSel + rows - 1) % rows; m_fixDone = false; break;
+		case kDown: m_settingsSel = (m_settingsSel + 1) % rows; m_fixDone = false; break;
 		case kLeft:
 		case kRight:
 		case kEnter: {
-			const int dir = a_key == kLeft ? -1 : 1;
+			if (m_settingsSel == 3) {
+				// fix following: the TGAH repair for everyone in the squad
+				if (a_key != kEnter) return 1;
+				const bool any = std::any_of(m_members.begin(), m_members.end(), [](const Member& m) { return m.active; });
+				if (!any) return 1;
+				RunSquad(Cmd::kFix);
+				m_fixDone = true;
+				Redraw();
+				return 1;
+			}
 			if (m_settingsSel == 0) m_settings.language = m_settings.language == 1 ? 2 : 1;
 			else if (m_settingsSel == 1) m_settings.widget = !m_settings.widget;
 			else m_settings.notifyDown = !m_settings.notifyDown;
@@ -770,10 +783,17 @@ namespace Squad
 			s.rows = { { T("Sprache", "Language"), m_settings.language == 1 ? "Deutsch" : "English" },
 				{ T("Zeile auf dem Startbildschirm", "Line on the home screen"), m_settings.widget ? T("An", "On") : T("Aus", "Off") },
 				{ T("Nachricht, wenn jemand kampfunfähig ist", "Message when someone is down"), m_settings.notifyDown ? T("An", "On") : T("Aus", "Off") } };
+			if (FixRow()) {
+				const bool any = std::any_of(m_members.begin(), m_members.end(), [](const Member& m) { return m.active; });
+				s.actionRow = int(s.rows.size());
+				s.rows.push_back({ T("Folgen reparieren (ganzer Trupp)", "Fix following (whole squad)"),
+					!any ? T("Niemand im Trupp", "Nobody in the squad") : m_fixDone ? T("Erledigt", "Done") : T("Ausführen", "Run") });
+			}
 			s.sel = m_settingsSel;
 			s.note = T("Befehle von „The Gang's All Here“: Data\\SFSE\\Plugins\\StarPhoneSquadLink.ini", "Commands of The Gang's All Here: Data\\SFSE\\Plugins\\StarPhoneSquadLink.ini") +
 			         std::string("  \xC2\xB7  v") + kVersion;
 			s.prompts = { { kArrowsUD, T("Wählen", "Select") }, { kArrowsLR, T("Ändern", "Change") }, { back, T("Zurück", "Back") } };
+			if (s.sel == s.actionRow) s.prompts[1] = { "Enter", T("Ausführen", "Run") };
 			draw = [s, w, h]() { return DrawSettings(s, w, h); };
 		} else {
 			SquadScene s;

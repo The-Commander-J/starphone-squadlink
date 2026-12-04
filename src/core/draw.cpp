@@ -750,7 +750,7 @@ namespace Squad
 			if (i == v.sel) Sel(c, g, g.pad - int(10 * s), y - int(9 * s), W - 2 * g.pad + int(20 * s), rh - int(6 * s));
 			c.Text(g.pad + int(4 * s), y, c.Fit(label, 22.0f * s, W / 2), 22.0f * s, kInk);
 			if (!value.empty()) {
-				const std::string vv = "\xE2\x80\xB9  " + value + "  \xE2\x80\xBA";  // ‹ value ›
+				const std::string vv = i == v.actionRow ? value : "\xE2\x80\xB9  " + value + "  \xE2\x80\xBA";  // ‹ value ›
 				c.Text(W - g.pad - int(4 * s) - c.TextWidth(vv, 21.0f * s), y, vv, 21.0f * s, i == v.sel ? kInk : kDim);
 			}
 			y += rh;

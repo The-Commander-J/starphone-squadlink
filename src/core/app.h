@@ -141,6 +141,7 @@ namespace Squad
 		std::vector<Item> SquadItems() const;
 		std::vector<Item> MemberItems(const Member& a_m) const;
 		void              RunSquad(Cmd a_cmd);
+		bool              FixRow() const;  // the settings offer fixing the squad's following
 		void              RunMember(Cmd a_cmd, uint32_t a_id);
 		void              NotSetUp(Cmd a_cmd);
 		bool              RunLines(const std::vector<std::string>& a_lines);  // false: a line could not run (dialog shown)
@@ -181,6 +182,7 @@ namespace Squad
 		int      m_menuSel = 0;
 		uint32_t m_pending = 0;  // the member a dialog asks about
 		int      m_settingsSel = 0;
+		bool     m_fixDone = false;  // the squad's following was just fixed (settings)
 
 		std::map<std::string, Image> m_avatars;  // by name (empty: none found)
 
