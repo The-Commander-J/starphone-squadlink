@@ -12,6 +12,9 @@ für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/star
   Herbeirufen, Deaktivieren); gespeicherte lassen sich mit *Aktivieren* auf einmal anheuern und herbeirufen
 - Topografischer, grünlicher Hintergrund; Herzmonitor (EKG) mit Puls neben dem Avatar, Lebensleiste darunter (Roboter wie Vasco: Oszilloskop des Energiekerns, INI `[status] robots`): ruhig und grün in Bereitschaft, schneller und höher im Kampf, gelb verwundet, rot kritisch, Nulllinie bei kampfunfähig
 - Kampfstatus für jeden Follower und für dich (oben rechts grün **STAND-BY** oder rot **IM KAMPF** mit Warndreieck)
+- **Quest-Begleiter** (wer folgt, ohne Companion oder Crew zu sein) stehen unter eigener Überschrift: nur Herbeirufen und
+  Inventar, kein Entlassen, kein Trupp, und Truppbefehle wie *Alle entlassen* lassen sie aus (wie TGAH ab dem
+  Dezember-Update); nach der Quest erscheinen sie nicht unter Verfügbar
 - Unter **Verfügbar** alle Mitglieder, die du schon angeheuert oder rekrutiert hast, mit Ort, auch auf
   Außenposten oder anderen Schiffen; für eine Mission
   festgelegte Begleiter erscheinen als **GESPERRT**

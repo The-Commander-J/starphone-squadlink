@@ -27,6 +27,7 @@ namespace Squad
 		float       health = -1;    // 0..1, -1 unknown
 		float       distance = -1;  // metres, -1 not near
 		int         waiting = -1;   // the game's follower state: 1 waiting, 0 following, -1 unknown
+		bool        crew = false;   // in one of the game's crew factions (hired crew, recruited companions)
 	};
 
 	// a member of the home ship's crew or a following companion, from the phone (Fetch "crew")

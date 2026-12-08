@@ -89,6 +89,7 @@ namespace Squad
 		bool        active = false;   // in the squad
 		bool        holding = false;  // told to hold position (by Squad Link)
 		bool        locked = false, dead = false, combat = false, loaded = false;
+		bool        temporary = false;  // a quest follower (not a companion or crew): never dismissed, in no squad
 		float       health = -1, distance = -1;
 		Condition   cond = Condition::kUnknown;
 	};
@@ -208,6 +209,9 @@ namespace Squad
 		std::set<uint32_t>              m_holding;
 		uint32_t                        m_main = 0;
 		std::vector<SavedSquad>         m_squads;
+		std::set<uint32_t>              m_recruited;  // seen as crew or companion (factions, outposts, ship crew not following)
+		std::set<uint32_t>              m_temporary;  // seen following as a quest follower (kept out of the available list)
+		std::string                     m_tempLog;
 
 		std::vector<CrewInfo> m_crew, m_roster;
 		std::vector<Member>   m_members;  // active first

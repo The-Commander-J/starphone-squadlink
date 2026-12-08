@@ -134,6 +134,8 @@ namespace Squad
 		m_holding.clear();
 		m_main = 0;
 		m_squads.clear();
+		m_recruited.clear();
+		m_temporary.clear();
 		const auto j = nlohmann::json::parse(text, nullptr, false);
 		if (j.is_object()) {
 			try {
@@ -146,6 +148,11 @@ namespace Squad
 						if (v.is_string())
 							if (const uint32_t id = ParseHex(v.get<std::string>())) m_holding.insert(id);
 				if (j.contains("main") && j["main"].is_string()) m_main = ParseHex(j["main"].get<std::string>());
+				for (const auto& [key, set] : { std::pair<const char*, std::set<uint32_t>*>{ "recruited", &m_recruited }, { "temporary", &m_temporary } })
+					if (j.contains(key) && j[key].is_array())
+						for (const auto& v : j[key])
+							if (v.is_string())
+								if (const uint32_t id = ParseHex(v.get<std::string>())) set->insert(id);
 				if (j.contains("squads") && j["squads"].is_array())
 					for (const auto& q : j["squads"]) {
 						if (!q.is_object() || int(m_squads.size()) >= kMaxSquads) continue;
@@ -178,8 +185,11 @@ namespace Squad
 			for (const auto& [id, name] : q.members) members.push_back({ Hex8(id), name });
 			squads.push_back({ { "name", q.name }, { "color", q.color }, { "members", members } });
 		}
+		nlohmann::json recruited = nlohmann::json::array(), temporary = nlohmann::json::array();
+		for (const auto id : m_recruited) recruited.push_back(Hex8(id));
+		for (const auto id : m_temporary) temporary.push_back(Hex8(id));
 		nlohmann::json j = { { "v", 2 }, { "known", known }, { "holding", holding }, { "main", m_main ? Hex8(m_main) : std::string() },
-			{ "squads", squads } };
+			{ "squads", squads }, { "recruited", recruited }, { "temporary", temporary } };
 		const std::string text = j.dump();
 		m_host.StoreSet(kCharacter, "squad", &text);
 	}
@@ -260,15 +270,36 @@ namespace Squad
 			return m;
 		};
 
+		// who is a real companion or crew member: the game's crew factions, outposts, the ship's crew while not following
+		// (the phone's crew list has the followers too), and everyone Squad Link activated; the rest following are quest
+		// followers (The Gang's All Here 4.x leaves them out of Dismiss All the same way)
+		{
+			const std::size_t before = m_recruited.size(), tempBefore = m_temporary.size();
+			for (const auto& l : live)
+				if (l.crew) m_recruited.insert(l.id);
+			for (const auto& r : m_roster) m_recruited.insert(r.id);
+			for (const auto& c : m_crew)
+				if (const auto li = byId.find(c.id); li != byId.end() && !li->second->teammate) m_recruited.insert(c.id);
+			for (const auto& l : live)
+				if (l.teammate && !l.name.empty() && !m_config.IsConstellation(l.name) && !m_recruited.count(l.id)) m_temporary.insert(l.id);
+			if (m_recruited.size() != before || m_temporary.size() != tempBefore) SaveCharacter();
+		}
+		auto temporary = [&](uint32_t a_id, const std::string& a_name) { return !m_config.IsConstellation(a_name) && !m_recruited.count(a_id); };
+
 		std::set<uint32_t> inSquad;
+		std::string        tempLog;
 		for (const auto& l : live) {
 			if (!l.teammate || l.name.empty()) continue;
-			Learn(l.id, l.name);
 			Member m = make(l.id);
 			m.active = true;
+			m.temporary = temporary(l.id, l.name);
+			if (m.temporary) tempLog += (tempLog.empty() ? "" : ", ") + l.name;
+			else Learn(l.id, l.name);  // quest followers are not remembered
 			active.push_back(std::move(m));
 			inSquad.insert(l.id);
 		}
+		if (tempLog != m_tempLog) m_host.Log("quest followers: " + (tempLog.empty() ? std::string("none") : tempLog));
+		m_tempLog = tempLog;
 		// members told to hold position stay in the squad (the game may drop their teammate flag while they wait),
 		// until the game says they follow again (or were dismissed some other way)
 		bool pruned = false;
@@ -292,6 +323,7 @@ namespace Squad
 		std::set<uint32_t> seenAvail;
 		auto addAvail = [&](uint32_t id) {
 			if (inSquad.count(id) || !seenAvail.insert(id).second) return;
+			if (m_temporary.count(id) && !m_recruited.count(id)) return;  // a quest follower who left
 			Member m = make(id);
 			if (m.name.empty() || m.dead) return;
 			avail.push_back(std::move(m));
@@ -375,21 +407,25 @@ namespace Squad
 			rows.push_back(r);
 		};
 		if (m_tab == kTabActive) {
-			// grouped by squad (in the squads' order), then those in none; no headings while nobody is in a squad
-			std::vector<std::vector<int>> by(m_squads.size() + 1);
+			// grouped by squad (in the squads' order), then those in none, then quest followers; no headings while
+			// everyone is in no squad
+			std::vector<std::vector<int>> by(m_squads.size() + 2);
+			const std::size_t             none = m_squads.size(), quest = m_squads.size() + 1;
 			int                           total = 0;
-			for (int i = 0; i < int(m_members.size()); ++i)
-				if (m_members[std::size_t(i)].active) {
-					const int q = SquadOf(m_members[std::size_t(i)].id);
-					by[q < 0 ? m_squads.size() : std::size_t(q)].push_back(i);
-					++total;
-				}
-			const bool grouped = int(by.back().size()) < total;
+			for (int i = 0; i < int(m_members.size()); ++i) {
+				const Member& m = m_members[std::size_t(i)];
+				if (!m.active) continue;
+				const int q = m.temporary ? -2 : SquadOf(m.id);
+				by[q == -2 ? quest : q < 0 ? none : std::size_t(q)].push_back(i);
+				++total;
+			}
+			const bool grouped = int(by[none].size()) < total;
 			for (std::size_t q = 0; q < by.size(); ++q) {
 				if (by[q].empty()) continue;
 				if (grouped) {
 					if (q < m_squads.size()) head(Upper(m_squads[q].name), int(by[q].size()), m_squads[q].color);
-					else head(T("OHNE TRUPP", "NO SQUAD"), int(by[q].size()), -1);
+					else if (q == none) head(T("OHNE TRUPP", "NO SQUAD"), int(by[q].size()), -1);
+					else head(T("QUEST-BEGLEITER", "QUEST FOLLOWERS"), int(by[q].size()), -1);
 				}
 				for (const int i : by[q]) member(i);
 			}
@@ -506,7 +542,11 @@ namespace Squad
 		Item assign;
 		assign.act = kActAssign;
 		assign.label = AssignLabel();
-		if (m.active) {
+		if (m.temporary) {
+			// a quest follower: the quest decides where they go; no orders that could break it, no squad, no dismissing
+			add(Cmd::kRally);
+			add(Cmd::kInventory);
+		} else if (m.active) {
 			// both, the current state's opposite first (the game's follower state can lag behind)
 			add(m.holding ? Cmd::kFollow : Cmd::kHold);
 			add(m.holding ? Cmd::kHold : Cmd::kFollow);
@@ -617,6 +657,7 @@ namespace Squad
 		for (const auto id : a_ids) {
 			if (a_cmd == Cmd::kHold) m_holding.insert(id);
 			if (a_cmd == Cmd::kFollow || a_cmd == Cmd::kHire || a_cmd == Cmd::kDismiss) m_holding.erase(id);
+			if (a_cmd == Cmd::kHire) m_recruited.insert(id), m_temporary.erase(id);
 			if (a_cmd == Cmd::kDismiss && m_main == id) m_main = 0;
 		}
 		SaveCharacter();
@@ -630,7 +671,7 @@ namespace Squad
 		for (const auto& [id, name] : q.members)
 			for (const auto& m : m_members)
 				if (m.id == id) {
-					if (m.active) along.push_back(id);
+					if (m.active && (!m.temporary || a_item.cmd == Cmd::kRally)) along.push_back(id);
 					else if (!m.locked && !m.dead) away.push_back(id);
 				}
 		switch (a_item.act) {
@@ -729,7 +770,8 @@ namespace Squad
 		std::vector<uint32_t>       ids;
 		std::vector<Config::Target> who;
 		for (const auto& m : m_members)
-			if (m.active) ids.push_back(m.id), who.push_back({ m.id, m.name });
+			if (m.active && (!m.temporary || a_cmd == Cmd::kRally)) ids.push_back(m.id), who.push_back({ m.id, m.name });
+		if (ids.empty()) return;
 		const auto lines = m_config.SquadLines(a_cmd, who);
 		if (!m_config.HasSquad(a_cmd)) {
 			NotSetUp(a_cmd);
@@ -956,7 +998,7 @@ namespace Squad
 				}
 				if (it.cmd == Cmd::kDismiss) {
 					int n = 0;
-					for (const auto& m : m_members) n += m.active ? 1 : 0;
+					for (const auto& m : m_members) n += m.active && !m.temporary ? 1 : 0;
 					if (!n) return 1;
 					m_host.Dialog("dismiss_all", T("Alle entlassen?", "Dismiss everyone?"),
 						std::to_string(n) + T(" Mitglieder werden entlassen.", " members will be dismissed."), T("Entlassen", "Dismiss"),
@@ -994,7 +1036,7 @@ namespace Squad
 					const int q = NewSquad();
 					if (q < 0) return 1;
 					for (const auto& m : m_members)
-						if (m.active && SquadOf(m.id) < 0) m_squads[std::size_t(q)].members.push_back({ m.id, m.name });
+						if (m.active && !m.temporary && SquadOf(m.id) < 0) m_squads[std::size_t(q)].members.push_back({ m.id, m.name });
 					SaveCharacter();
 					m_squadSel = q;
 					m_host.Sound("ok");
@@ -1192,7 +1234,7 @@ namespace Squad
 			auto subOf = [&](const Member& m) {
 				std::string sub;
 				if (m.active) {
-					sub = m.holding ? T("Hält Position", "Holding position") : T("Folgt", "Following");
+					sub = m.temporary ? T("Quest-Begleiter", "Quest follower") : m.holding ? T("Hält Position", "Holding position") : T("Folgt", "Following");
 					if (m.distance >= 0) sub += kDot + Meters(m.distance);
 					else if (!m.where.empty()) sub += kDot + m.where;
 					if (m.combat) sub += kDot + T("im Kampf", "in combat");
@@ -1257,7 +1299,7 @@ namespace Squad
 					}
 				} else {
 					int free = 0;
-					for (const auto& m : m_members) free += m.active && SquadOf(m.id) < 0 ? 1 : 0;
+					for (const auto& m : m_members) free += m.active && !m.temporary && SquadOf(m.id) < 0 ? 1 : 0;
 					row.name = T("+ Neuer Trupp", "+ New squad");
 					row.sub = free ? T("Mit allen Aktiven ohne Trupp", "With everyone active in no squad") : T("Mitglieder im Menü zuordnen", "Assign members in their menu");
 					row.active = false;
@@ -1318,7 +1360,7 @@ namespace Squad
 				d.health = m->health;
 				d.chip = chipOf(*m);
 				const int         sq = SquadOf(m->id);
-				const std::string group = (m->group == Group::kConstellation ? "Constellation" : "Crew") +
+				const std::string group = (m->temporary ? T("Quest-Begleiter", "Quest follower") : m->group == Group::kConstellation ? "Constellation" : "Crew") +
 				                          (sq >= 0 ? kDot + T("Trupp ", "Squad ") + m_squads[std::size_t(sq)].name : std::string());
 				if (m->active) {
 					d.sub = group + (m->id == m_main ? kDot + T("Hauptbegleiter", "Main companion") : std::string());

@@ -235,6 +235,7 @@ namespace
 		host.Add(0x7001, "Vasco", true, 0.2f, false, 14);
 		host.Add(0x7002, "Marika Boros", true, 0.0f, false, 22, true);
 		host.Add(0x7003, "Never Met", false, 1.0f);  // not in the crew, never a teammate: not shown
+		host.world[0x7002].crew = true;  // Marika: hired crew (the game's crew faction)
 		host.store[kCharacter]["squad"] = R"({"v":2,"known":{"00006001":"Barrett","00006002":"Matteo Khatri"}})";
 		// Rafael: recruited, at an outpost, never in the squad since Squad Link came
 		host.Add(0x6003, "Rafael Aguerro", false, 1.0f);
@@ -386,6 +387,25 @@ namespace
 		CHECK(app.Squads()[1].name == "Bravo");
 		Key(app, kLeft);
 		CHECK(app.Tab() == App::kTabActive);
+
+		// a quest follower (no companion, no crew): no dismissing, no squad, kept out of the squad's orders
+		host.Add(0x8001, "Alden Clarke", true, 1.0f, false, 8);
+		Tick(app);
+		CHECK(Find(app, "Alden Clarke") && Find(app, "Alden Clarke")->temporary && !Find(app, "Marika Boros")->temporary);
+		for (int i = 0; i < 10; ++i) Key(app, kDown);  // the last row: Alden under QUEST-BEGLEITER
+		CHECK(app.SelectedId() == 0x8001);
+		Key(app, kEnter);
+		Save(host, "squad_17_quest_follower_de.png");
+		Key(app, kBack);
+		for (int i = 0; i < 12; ++i) Key(app, kUp);
+		Key(app, kRight);  // Position halten for everyone
+		host.console.clear();
+		Key(app, kEnter);
+		CHECK(!host.console.empty() && std::none_of(host.console.begin(), host.console.end(), [](const std::string& l) { return l.find("00008001") != std::string::npos; }));
+		Key(app, kDown);
+		host.world[0x8001].teammate = false;  // the quest ends
+		Tick(app);
+		CHECK(!Find(app, "Alden Clarke"));  // not offered as available
 
 		// a dismiss command from the ini: the menu shows it, and it asks first
 		{

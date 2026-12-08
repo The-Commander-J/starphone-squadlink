@@ -94,6 +94,8 @@ namespace
 		return fs;
 	}
 
+	std::vector<RE::TESFaction*> CrewFactions();
+
 	Squad::Live Read(RE::Actor* a_actor, RE::Actor* a_player, bool a_loaded, RE::ActorValueInfo* a_health, RE::ActorValueInfo* a_locked)
 	{
 		Squad::Live l;
@@ -109,6 +111,7 @@ namespace
 			if (max > 0) l.health = std::clamp(cur / max, 0.0f, 1.0f);
 		}
 		if (a_locked) l.locked = a_actor->GetActorValue(*a_locked) > 0;
+		for (auto* f : CrewFactions()) l.crew = l.crew || a_actor->IsInFaction(f);
 		if (const auto& fs = Followers(); fs.ok) {
 			const float v = a_actor->GetActorValue(*fs.av);
 			l.waiting = v == fs.wait ? 1 : v == fs.follow ? 0 : -1;
