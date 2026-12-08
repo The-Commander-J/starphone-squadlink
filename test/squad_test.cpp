@@ -39,14 +39,14 @@ namespace
 
 	struct FakeHost : Host
 	{
-		std::string                        page, widget, dialogTag, dialogText, lastSound, lastFetch, notified;
+		std::string                        page, widget, dialogTag, dialogText, lastSound, lastFetch, notified, keyboardTag, keyboardText;
 		std::map<std::string, std::string> store[2];
 		bool                               character = true, german = true;
 		std::map<uint32_t, Squad::Live>    world;  // every actor the game knows
 		bool                               combat = false;
 		std::vector<std::string>           console;
 		std::map<std::string, uint32_t>    timers;
-		int                                w = 1332, h = 737;
+		int                                w = 636, h = 566;  // the first test phone (log of the first test)
 		Image                              screen;
 		std::string                        dir;
 
@@ -98,6 +98,7 @@ namespace
 			dialogTag = tag;
 			dialogText = text;
 		}
+		void Keyboard(const std::string& tag, const std::string&, const std::string& text, int) override { keyboardTag = tag, keyboardText = text; }
 		void Sound(const std::string& s) override { lastSound = s; }
 		bool PreferGerman() override { return german; }
 		void Post(Job j) override
@@ -254,20 +255,18 @@ namespace
 		CHECK(Find(app, "Marika Boros")->cond == Condition::kDown);
 		CHECK(host.notified.find("Marika") != std::string::npos);
 		CHECK(host.widget == "Marika Boros kampfunfähig");
-		CHECK(app.Tab() == 0 && app.SelectedId() == 0x59A9);  // active Constellation by name: Andreja first
+		CHECK(app.Tab() == 0 && app.SelectedId() == 0x59A9);  // everyone along by name: Andreja first
 		Save(host, "squad_1_overview_de.png");
-		Key(app, kDown);
-		Key(app, kDown);  // Sarah Morgan: avatars\sarah.png
+		for (int i = 0; i < 3; ++i) Key(app, kDown);  // Marika, Sam, Sarah Morgan: avatars\sarah.png
 		CHECK(app.SelectedId() == 0x5986);
 		Save(host, "squad_1b_avatar_de.png");
 		Key(app, kDown);  // Vasco: a robot, the core monitor
 		CHECK(app.SelectedId() == 0x7001);
 		Save(host, "squad_1c_robot_de.png");
-		Key(app, kUp);
-		Key(app, kUp);
-		Key(app, kUp);
+		for (int i = 0; i < 4; ++i) Key(app, kUp);
 
 		// Sam Coe: hold position, rally, main companion from the member menu
+		Key(app, kDown);
 		Key(app, kDown);
 		CHECK(app.SelectedId() == 0x5987);
 		Key(app, kEnter);
@@ -282,7 +281,7 @@ namespace
 		Key(app, kEnter);
 		CHECK(host.console.back() == "00005987.moveto player");
 		Key(app, kEnter);
-		for (int i = 0; i < 4; ++i) Key(app, kDown);  // Folgen, Position halten, Zu mir holen, Inventar, Als Hauptbegleiter
+		for (int i = 0; i < 5; ++i) Key(app, kDown);  // Folgen, Position halten, Herbeirufen, Inventar, Trupp, Als Hauptbegleiter
 		Key(app, kEnter);
 		CHECK(host.console.back() == "cqf 0A000883 \"Aurie:TGAH:Quest:CompanionsScript.SetMainCompanion\" 00005987" && app.MainId() == 0x5987);
 		// the game's follower state wins over what Squad Link remembers
@@ -295,10 +294,14 @@ namespace
 		host.world[0x5987].waiting = -1;
 		Tick(app);
 
-		// the available section: scroll down to Barrett
-		for (int i = 0; i < 5; ++i) Key(app, kDown);
-		CHECK(app.SelectedId() == 0x6001);
+		// the available page (right twice): Constellation first, Barrett
+		Key(app, kRight);
+		Key(app, kRight);
+		CHECK(app.Tab() == App::kTabAvailable && app.SelectedId() == 0x6001);
 		Save(host, "squad_5_available_de.png");
+		Key(app, kLeft);
+		Key(app, kLeft);
+		CHECK(app.Tab() == App::kTabActive);
 
 		// the squad buttons: up from the first row (Folgen, Position halten, Sammeln)
 		for (int i = 0; i < 10; ++i) Key(app, kUp);
@@ -323,6 +326,66 @@ namespace
 		CHECK(host.console.size() == 15 && host.console.back().find(".evp") != std::string::npos);  // 3 lines each
 		Key(app, kDown);
 		CHECK(app.FocusButton() == -1);
+
+		// squads: Sam (the main companion, first) into a new one from his menu, named on the keyboard
+		CHECK(app.SelectedId() == 0x5987);
+		Key(app, kEnter);
+		for (int i = 0; i < 4; ++i) Key(app, kDown);  // Position halten, Folgen, Herbeirufen, Inventar, Trupp
+		Key(app, kRight);                              // none -> a new one
+		Save(host, "squad_12_assign_menu_de.png");
+		Key(app, kEnter);
+		CHECK(app.Squads().size() == 1 && app.SquadOf(0x5987) == 0 && host.keyboardTag == "rename:0" && host.keyboardText == "Alpha");
+		app.OnEvent({ kText, "rename:0", 0, 1, "ALPHA TEAM" });
+		CHECK(app.Squads()[0].name == "Alpha Team");
+		// Sarah too: right on the squad line takes Alpha Team at once
+		Key(app, kDown);  // Sam, Andreja (no squad), Marika, Sarah
+		Key(app, kDown);
+		Key(app, kDown);
+		CHECK(app.SelectedId() == 0x5986);
+		Key(app, kEnter);
+		for (int i = 0; i < 4; ++i) Key(app, kDown);
+		Key(app, kRight);
+		CHECK(app.SquadOf(0x5986) == 0);
+		Key(app, kBack);
+		CHECK(!app.MenuOpen());
+		Save(host, "squad_13_active_by_squad_de.png");
+		// the squads page: Alpha Team is active; hold position for it alone
+		Key(app, kRight);
+		CHECK(app.Tab() == App::kTabSquads && app.SquadSel() == 0 && app.SquadActive(0));
+		Save(host, "squad_14_squads_de.png");
+		Key(app, kEnter);
+		Key(app, kDown);  // Folgen, Position halten
+		host.console.clear();
+		Key(app, kEnter);
+		CHECK(host.console.size() == 2 && host.console[0].find("WaitFollower") != std::string::npos);
+		Key(app, kEnter);
+		Key(app, kUp);  // wraps: Deaktivieren
+		Save(host, "squad_15_squad_menu_de.png");
+		host.console.clear();
+		Key(app, kEnter);
+		CHECK(host.console.size() == 2 && host.console[0].find("DismissFollower") != std::string::npos);
+		// the game lets them go: Alpha Team is saved, activating hires and brings both
+		host.world[0x5987].teammate = false;
+		host.world[0x5986].teammate = false;
+		Tick(app);
+		CHECK(!app.SquadActive(0));
+		Save(host, "squad_16_squad_saved_de.png");
+		Key(app, kEnter);  // Aktivieren
+		host.console.clear();
+		Key(app, kEnter);
+		CHECK(host.console.size() == 4 && host.console[0].find("TeleportFollower") != std::string::npos && host.console[1].find("moveto") != std::string::npos);
+		host.world[0x5987].teammate = true;
+		host.world[0x5986].teammate = true;
+		Tick(app);
+		CHECK(app.SquadActive(0));
+		// a second, empty squad from "+ New squad" (everyone along is in one already? no: Andreja, Marika, Vasco)
+		Key(app, kDown);
+		Key(app, kEnter);
+		CHECK(app.Squads().size() == 2 && app.SquadOf(0x59A9) == 1 && host.keyboardTag == "rename:1");
+		app.OnEvent({ kText, "rename:1", 0, 0, "" });  // cancelled: keeps Bravo
+		CHECK(app.Squads()[1].name == "Bravo");
+		Key(app, kLeft);
+		CHECK(app.Tab() == App::kTabActive);
 
 		// a dismiss command from the ini: the menu shows it, and it asks first
 		{
@@ -365,10 +428,8 @@ namespace
 		host.combat = true;
 		host.world[0x7001].combat = true;
 		host.world[0x7002].combat = true;
-		Key(app, kRight);  // to the crew tab
-		CHECK(app.Tab() == 1);
 		Tick(app);
-		Save(host, "squad_3_combat_crew_en.png");
+		Save(host, "squad_3_combat_en.png");
 
 		// settings (from the phone's app settings)
 		app.OnEvent({ kClose, "", 0, 0, "" });
@@ -390,7 +451,7 @@ namespace
 		// the settings button right of the squad's commands opens the settings in the app
 		app.OnEvent({ kClose, "", 0, 0, "" });
 		Open(app);
-		Key(app, kUp);
+		for (int i = 0; i < 10; ++i) Key(app, kUp);
 		for (int i = 0; i < 8; ++i) Key(app, kRight);
 		CHECK(app.FocusButton() == 4);  // Folgen, Position halten, Sammeln, Alle entlassen, Einstellungen
 		Save(host, "squad_8_settings_button_de.png");
@@ -413,7 +474,10 @@ namespace
 		host.w = 636, host.h = 566;
 		Open(app);
 		Save(host, "squad_10_small_de.png");
-		for (int i = 0; i < 2; ++i) Key(app, kDown);  // Lyria
+		Key(app, kRight);
+		Save(host, "squad_10b_small_squads_de.png");
+		Key(app, kRight);
+		for (int i = 0; i < 2; ++i) Key(app, kDown);  // Barrett, Heller, Lyria
 		for (int i = 0; i < 14; ++i) app.OnEvent({ kTimer, "anim", 0, 0, "" });
 		Save(host, "squad_11_small_long_name_de.png");
 

@@ -68,6 +68,8 @@ namespace Squad
 				// a crate seen from the corner
 				return { Seg(12, 2, 21, 7), Seg(21, 7, 21, 17), Seg(21, 17, 12, 22), Seg(12, 22, 3, 17), Seg(3, 17, 3, 7),
 					Seg(3, 7, 12, 2), Seg(3, 7, 12, 12), Seg(21, 7, 12, 12), Seg(12, 12, 12, 22) };
+			case Glyph::kPlus: return { Seg(12, 4.5f, 12, 19.5f), Seg(4.5f, 12, 19.5f, 12) };
+			case Glyph::kMinus: return { Seg(4.5f, 12, 19.5f, 12) };
 			default: return {};
 			}
 		}
@@ -603,8 +605,14 @@ namespace Squad
 			const int  top = areaTop + ry[i] - off;
 			if (top > areaBottom || top + rowH < areaTop) continue;
 			if (r.heading) {
-				c.Text(g.pad, top + int(8 * s), r.name, 15.0f * s, kDim);
-				if (!r.count.empty()) c.Text(g.pad + listW - c.TextWidth(r.count, 15.0f * s), top + int(8 * s), r.count, 15.0f * s, kDim);
+				// small capitals in the group's colour, a rule to the count
+				const Rgb hc = r.tinted ? r.tint : kDim;
+				const int tw = c.TextWidth(r.name, 15.0f * s);
+				const int cw = r.count.empty() ? 0 : c.TextWidth(r.count, 15.0f * s);
+				c.Text(g.pad, top + int(8 * s), c.Fit(r.name, 15.0f * s, listW - cw - int(20 * s)), 15.0f * s, hc);
+				if (!r.count.empty()) c.Text(g.pad + listW - cw, top + int(8 * s), r.count, 15.0f * s, kDim);
+				const int lx = g.pad + tw + int(10 * s), rx = g.pad + listW - cw - int(10 * s);
+				if (rx > lx) c.Fill(lx, top + int(17 * s), rx - lx, 1, r.tinted ? r.tint : kLine, r.tinted ? 0.5f : 1.0f);
 				continue;
 			}
 			const bool sel = int(i) == v.sel;
@@ -614,7 +622,7 @@ namespace Squad
 				c.Fill(g.pad, top, listW, rowH, kSelBg);
 				c.Frame(g.pad, top, listW, rowH, std::max(3, int(3 * s)), r.active && (r.cond == Condition::kCritical || r.cond == Condition::kDown) ? kRed : menu ? kLine : kInk);
 			}
-			const Rgb bar = r.active ? CondColor(r.cond) : kGrey;
+			const Rgb bar = r.tinted ? r.tint : r.active ? CondColor(r.cond) : kGrey;
 			c.Fill(g.pad, top, int(7 * s), rowH, bar, r.active ? 1.0f : 0.8f);
 			const float nf = 21.0f * s, sf = 16.0f * s;
 			const Rgb   nameInk = r.active ? kInk : r.locked ? Rgb{ 110, 118, 128 } : Rgb{ 190, 196, 204 };
@@ -640,6 +648,36 @@ namespace Squad
 			c.Fill(px, py, pw, ph, kPanelBg, 0.82f);  // the map shows through a little
 			const Rgb edge = d.active && (d.cond == Condition::kCritical || d.cond == Condition::kDown) ? kRed : kYellow;  // yellow, red when critical
 			c.Fill(px, py, std::max(3, int(4 * s)), ph, edge);
+			if (d.squad) {
+				// a saved squad: the name in its colour, a line about it, the members as tiles, a hint
+				const int x = px + int(24 * s), tw0 = pw - int(44 * s);
+				int       y = py + int(16 * s);
+				c.Text(x, y, Marquee(c, d.name, 30.0f * s, tw0, d.phase), 30.0f * s, d.tint);
+				y += int(44 * s);
+				c.Text(x, y, c.Fit(d.sub, 17.0f * s, tw0), 17.0f * s, d.active ? kInk : kDim);
+				y += int(40 * s);
+				const int gap = int(12 * s), perRow = std::max(1, std::min(4, (tw0 + gap) / (int(80 * s) + gap)));
+				const int tw = std::min(int(96 * s), (tw0 - (perRow - 1) * gap) / perRow), th = tw * 5 / 4;
+				int       k = 0;
+				for (const auto& t : d.tiles) {
+					const int tx = x + (k % perRow) * (tw + gap), ty = y + (k / perRow) * (th + int(34 * s));
+					if (ty + th + int(24 * s) > py + ph) break;
+					if (!t.avatar.Empty()) c.Cover(t.avatar, tx, ty, tw, th);
+					else {
+						c.VGradient(tx, ty, tw, th, t.active ? Rgb{ 32, 50, 43 } : Rgb{ 26, 34, 38 }, t.active ? Rgb{ 15, 25, 21 } : Rgb{ 18, 24, 28 });
+						c.TextCentered(tx + tw / 2, ty + int(th * 0.2f), t.initials, float(th) * 0.32f, t.active ? Rgb{ 86, 112, 100 } : Rgb{ 80, 88, 100 });
+					}
+					c.Frame(tx, ty, tw, th, 1, Rgb{ 58, 67, 80 });
+					if (t.active) c.Fill(tx, ty + th - std::max(3, int(5 * s)), tw, std::max(3, int(5 * s)), CondColor(t.cond));
+					else c.Fill(tx, ty, tw, th, Rgb{ 0, 0, 0 }, 0.35f);  // not along: dimmed
+					const std::string first = t.name.substr(0, t.name.find(' '));
+					c.TextCentered(tx + tw / 2, ty + th + int(5 * s), c.Fit(first, 15.0f * s, tw + gap), 15.0f * s, t.active ? kInk : kDim);
+					++k;
+				}
+				if (!d.tiles.empty()) y += ((int(d.tiles.size()) + perRow - 1) / perRow) * (th + int(34 * s)) + int(8 * s);
+				if (!d.hint.empty() && y + int(24 * s) < py + ph)
+					Para(c, x, y, tw0, d.hint, 16.0f * s, kDim, std::max(1, (py + ph - y - int(6 * s)) / int(23 * s)));
+			} else {
 			// the avatar top left, the name and a heart monitor right of it, the facts under it
 			int aw = 0, ah = 0;
 			AvatarSize(W, H, aw, ah);
@@ -704,6 +742,7 @@ namespace Squad
 				ty += int(32 * s);
 			}
 			if (!d.hint.empty()) Para(c, fx, ty + int(8 * s), fw, d.hint, 16.0f * s, kDim, 3);
+			}
 			// the menu over the panel
 			if (v.menu.open) {
 				c.Fill(px, py, pw, ph, Rgb{ 0, 0, 0 }, 0.55f);

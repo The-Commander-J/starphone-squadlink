@@ -440,7 +440,13 @@ namespace
 				a_b1.empty() ? nullptr : a_b1.c_str());
 		}
 
+		void Keyboard(const std::string& a_tag, const std::string& a_hint, const std::string& a_text, int a_max) override
+		{
+			g_api->OpenKeyboard(g_app, a_tag.c_str(), a_hint.c_str(), a_text.c_str(), a_max);
+		}
+
 		void Sound(const std::string& a_name) override { g_api->Sound(g_app, a_name.c_str()); }
+
 
 		bool PreferGerman() override
 		{

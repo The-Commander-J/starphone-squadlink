@@ -1,10 +1,11 @@
 StarPhone Squad Link: dein Trupp auf dem StarPhone Pro Max.
 
-- Aktive Follower nach Constellation und Crew, Zustand NOMINAL / CAUTION / CRITICAL / DOWN statt Lebenspunkten
+- Seiten Aktiv / Trupps / Verfügbar, Zustand NOMINAL / CAUTION / CRITICAL / DOWN statt Lebenspunkten
+- Trupps: Mitglieder zu Alpha, Bravo, ... zusammenstellen, benennen, speichern, mehrere gleichzeitig aktiv, eigene Befehle pro Trupp
 - Herzmonitor neben dem Avatar, der sich nach Zustand und Kampf richtet
 - Kampfstatus für jeden Follower und für dich (STAND-BY / IM KAMPF)
 - Verfügbare Mitglieder (angeheuert oder rekrutiert, auch auf Außenposten) mit Ort, für Missionen festgelegte als GESPERRT
-- Truppbefehle (Folgen, Position halten, Sammeln, Alle entlassen) und Einzelbefehle direkt aus der Liste (Position halten / Folgen, Herbeirufen, Inventar, Als Hauptbegleiter, Entlassen; für Verfügbare: + Trupp)
+- Truppbefehle (Folgen, Position halten, Sammeln, Alle entlassen) und Einzelbefehle direkt aus der Liste (Position halten / Folgen, Herbeirufen, Inventar, Als Hauptbegleiter, Entlassen; für Verfügbare: Aktivieren)
 - Entlassen, Anheuern, Position halten und Folgen reparieren über die Terminal-Funktionen von The Gang's All Here, mit Rückfall auf das Spiel
 - Alle Befehle als Konsolenzeilen in StarPhoneSquadLink.ini, erweiterbar
 - Avatarbilder, Nachricht und Startbildschirm-Zeile bei kampfunfähigen Mitgliedern

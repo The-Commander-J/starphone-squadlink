@@ -20,7 +20,9 @@ namespace Squad
 		kSummon,
 		kFollow,
 		kHold,
-		kInventory
+		kInventory,
+		kPlus,   // green: activate (+ Squad)
+		kMinus   // red: dismiss, deactivate, delete
 	};
 
 	struct Button
@@ -39,6 +41,8 @@ namespace Squad
 		bool        locked = false;  // held by a mission
 		bool        combat = false;
 		std::string chip;            // NOMINAL / CAUTION / ... / BEREIT / GESPERRT
+		bool        tinted = false;  // a heading in this colour (with a rule), a row with this colour bar (squads)
+		Rgb         tint{};
 	};
 
 	struct Detail
@@ -57,6 +61,17 @@ namespace Squad
 		int                                              phase = 0;  // the heart monitor's movement (one step a redraw)
 		uint32_t                                         seed = 0;   // the member's id: each has a heart of their own
 		bool                                             robot = false;  // an oscilloscope of the power core instead
+		// a saved squad instead of a member: its name in its colour, the members as tiles
+		struct Tile
+		{
+			std::string name, initials;
+			Image       avatar;
+			Condition   cond = Condition::kUnknown;
+			bool        active = false;
+		};
+		bool              squad = false;
+		Rgb               tint{};
+		std::vector<Tile> tiles;
 	};
 
 	struct Menu

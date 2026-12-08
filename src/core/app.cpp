@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <tuple>
 
 namespace Squad
 {
@@ -37,6 +38,24 @@ namespace Squad
 			};
 			if (words.empty()) return "?";
 			return first(words.front()) + (words.size() > 1 ? first(words.back()) : std::string());
+		}
+
+		// the squads' colours (headings, bars, names) and their first names
+		Rgb SquadColor(int a_c)
+		{
+			static constexpr Rgb kColors[kMaxSquads] = { { 79, 194, 122 }, { 236, 150, 70 }, { 86, 190, 214 }, { 176, 136, 232 }, { 232, 112, 164 },
+				{ 222, 196, 96 } };
+			return kColors[std::size_t(((a_c % kMaxSquads) + kMaxSquads) % kMaxSquads)];
+		}
+		constexpr const char* kSquadNames[kMaxSquads] = { "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot" };
+
+		std::string FirstName(const std::string& a_name) { return a_name.substr(0, a_name.find(' ')); }
+
+		std::string Upper(std::string a_text)
+		{
+			for (auto& ch : a_text)
+				if (ch >= 'a' && ch <= 'z') ch = char(ch - 'a' + 'A');
+			return a_text;
 		}
 	}
 
@@ -114,6 +133,7 @@ namespace Squad
 		m_known.clear();
 		m_holding.clear();
 		m_main = 0;
+		m_squads.clear();
 		const auto j = nlohmann::json::parse(text, nullptr, false);
 		if (j.is_object()) {
 			try {
@@ -126,6 +146,19 @@ namespace Squad
 						if (v.is_string())
 							if (const uint32_t id = ParseHex(v.get<std::string>())) m_holding.insert(id);
 				if (j.contains("main") && j["main"].is_string()) m_main = ParseHex(j["main"].get<std::string>());
+				if (j.contains("squads") && j["squads"].is_array())
+					for (const auto& q : j["squads"]) {
+						if (!q.is_object() || int(m_squads.size()) >= kMaxSquads) continue;
+						SavedSquad sq;
+						sq.name = q.value("name", std::string());
+						sq.color = q.value("color", int(m_squads.size()));
+						if (q.contains("members") && q["members"].is_array())
+							for (const auto& mm : q["members"])
+								if (mm.is_array() && mm.size() == 2 && mm[0].is_string() && mm[1].is_string())
+									if (const uint32_t id = ParseHex(mm[0].get<std::string>())) sq.members.push_back({ id, mm[1].get<std::string>() });
+						if (Trim(sq.name).empty()) sq.name = kSquadNames[m_squads.size()];
+						m_squads.push_back(std::move(sq));
+					}
 			} catch (...) {
 			}
 		}
@@ -139,7 +172,14 @@ namespace Squad
 		nlohmann::json known = nlohmann::json::object(), holding = nlohmann::json::array();
 		for (const auto& [id, name] : m_known) known[Hex8(id)] = name;
 		for (const auto id : m_holding) holding.push_back(Hex8(id));
-		nlohmann::json j = { { "v", 2 }, { "known", known }, { "holding", holding }, { "main", m_main ? Hex8(m_main) : std::string() } };
+		nlohmann::json squads = nlohmann::json::array();
+		for (const auto& q : m_squads) {
+			nlohmann::json members = nlohmann::json::array();
+			for (const auto& [id, name] : q.members) members.push_back({ Hex8(id), name });
+			squads.push_back({ { "name", q.name }, { "color", q.color }, { "members", members } });
+		}
+		nlohmann::json j = { { "v", 2 }, { "known", known }, { "holding", holding }, { "main", m_main ? Hex8(m_main) : std::string() },
+			{ "squads", squads } };
 		const std::string text = j.dump();
 		m_host.StoreSet(kCharacter, "squad", &text);
 	}
@@ -269,6 +309,10 @@ namespace Squad
 		});
 		m_members = std::move(active);
 		for (auto& m : avail) m_members.push_back(std::move(m));
+		for (auto& q : m_squads)
+			for (auto& [id, name] : q.members)
+				for (const auto& m : m_members)
+					if (m.id == id && !m.name.empty()) name = m.name;
 		FixSelection();
 		Watch();
 	}
@@ -301,23 +345,106 @@ namespace Squad
 
 	// ---- rows and selection ----
 
-	std::vector<int> App::TabRows() const
+	int App::SquadOf(uint32_t a_id) const
 	{
-		std::vector<int> rows;
-		const Group      g = m_tab == 0 ? Group::kConstellation : Group::kCrew;
-		bool             headA = false, headB = false;
-		for (int i = 0; i < int(m_members.size()); ++i) {
-			const Member& m = m_members[std::size_t(i)];
-			if (m.group != g) continue;
-			if (m.active && !headA) rows.push_back(-1), headA = true;
-			if (!m.active && !headB) rows.push_back(-2), headB = true;
-			rows.push_back(i);
+		for (int i = 0; i < int(m_squads.size()); ++i)
+			for (const auto& [id, name] : m_squads[std::size_t(i)].members)
+				if (id == a_id) return i;
+		return -1;
+	}
+
+	bool App::SquadActive(int a_squad) const
+	{
+		if (a_squad < 0 || a_squad >= int(m_squads.size())) return false;
+		for (const auto& m : m_members)
+			if (m.active && SquadOf(m.id) == a_squad) return true;
+		return false;
+	}
+
+	std::vector<App::ListRow> App::TabRows() const
+	{
+		std::vector<ListRow> rows;
+		auto head = [&](std::string a_label, int a_count, int a_tint) {
+			ListRow r;
+			r.label = std::move(a_label), r.count = a_count, r.tint = a_tint;
+			rows.push_back(std::move(r));
+		};
+		auto member = [&](int i) {
+			ListRow r;
+			r.kind = ListRow::kMember, r.index = i;
+			rows.push_back(r);
+		};
+		if (m_tab == kTabActive) {
+			// grouped by squad (in the squads' order), then those in none; no headings while nobody is in a squad
+			std::vector<std::vector<int>> by(m_squads.size() + 1);
+			int                           total = 0;
+			for (int i = 0; i < int(m_members.size()); ++i)
+				if (m_members[std::size_t(i)].active) {
+					const int q = SquadOf(m_members[std::size_t(i)].id);
+					by[q < 0 ? m_squads.size() : std::size_t(q)].push_back(i);
+					++total;
+				}
+			const bool grouped = int(by.back().size()) < total;
+			for (std::size_t q = 0; q < by.size(); ++q) {
+				if (by[q].empty()) continue;
+				if (grouped) {
+					if (q < m_squads.size()) head(Upper(m_squads[q].name), int(by[q].size()), m_squads[q].color);
+					else head(T("OHNE TRUPP", "NO SQUAD"), int(by[q].size()), -1);
+				}
+				for (const int i : by[q]) member(i);
+			}
+		} else if (m_tab == kTabAvailable) {
+			for (const Group g : { Group::kConstellation, Group::kCrew }) {
+				std::vector<int> v;
+				for (int i = 0; i < int(m_members.size()); ++i)
+					if (!m_members[std::size_t(i)].active && m_members[std::size_t(i)].group == g) v.push_back(i);
+				if (v.empty()) continue;
+				head(g == Group::kConstellation ? "CONSTELLATION" : "CREW", int(v.size()), g == Group::kConstellation ? kTintConstellation : kTintCrew);
+				for (const int i : v) member(i);
+			}
+		} else {
+			// active squads, then the saved ones, then a new one
+			for (const bool act : { true, false }) {
+				std::vector<int> v;
+				for (int i = 0; i < int(m_squads.size()); ++i)
+					if (SquadActive(i) == act) v.push_back(i);
+				if (v.empty()) continue;
+				head(act ? T("AKTIV", "ACTIVE") : T("GESPEICHERT", "SAVED"), int(v.size()), act ? kTintActive : -1);
+				for (const int i : v) {
+					ListRow r;
+					r.kind = ListRow::kSquad, r.index = i;
+					rows.push_back(r);
+				}
+			}
+			if (int(m_squads.size()) < kMaxSquads) {
+				ListRow r;
+				r.kind = ListRow::kNewSquad;
+				rows.push_back(r);
+			}
 		}
 		return rows;
 	}
 
+	bool App::IsSelected(const ListRow& r) const
+	{
+		switch (r.kind) {
+		case ListRow::kMember: return m_members[std::size_t(r.index)].id == m_selId;
+		case ListRow::kSquad: return m_squadSel == r.index;
+		case ListRow::kNewSquad: return m_squadSel == int(m_squads.size());
+		default: return false;
+		}
+	}
+
+	void App::Select(const ListRow& r)
+	{
+		if (r.kind == ListRow::kMember) m_selId = m_members[std::size_t(r.index)].id;
+		else if (r.kind == ListRow::kSquad) m_squadSel = r.index;
+		else if (r.kind == ListRow::kNewSquad) m_squadSel = int(m_squads.size());
+	}
+
 	const Member* App::Selected() const
 	{
+		if (m_tab == kTabSquads) return nullptr;
 		for (const auto& m : m_members)
 			if (m.id == m_selId) return &m;
 		return nullptr;
@@ -326,15 +453,16 @@ namespace Squad
 	void App::FixSelection()
 	{
 		const auto rows = TabRows();
-		const Group g = m_tab == 0 ? Group::kConstellation : Group::kCrew;
-		if (const Member* m = Selected(); m && m->group == g) return;
-		m_selId = 0;
-		for (const int r : rows)
-			if (r >= 0) {
-				m_selId = m_members[std::size_t(r)].id;
-				break;
+		for (const auto& r : rows)
+			if (r.kind != ListRow::kHeading && IsSelected(r)) return;
+		if (m_tab == kTabSquads) m_squadSel = -1;
+		else m_selId = 0;
+		for (const auto& r : rows)
+			if (r.kind != ListRow::kHeading) {
+				Select(r);
+				return;
 			}
-		if (!m_selId) m_menu = false;
+		m_menu = false;
 	}
 
 	// ---- commands ----
@@ -348,8 +476,8 @@ namespace Squad
 		case Cmd::kInventory: return T("Inventar", "Inventory");
 		case Cmd::kMain: return T("Als Hauptbegleiter", "Make main companion");
 		case Cmd::kFix: return T("Folgen reparieren", "Fix following");
-		case Cmd::kDismiss: return a_squad ? T("Alle entlassen", "Dismiss all") : T("- Entlassen", "- Dismiss");
-		case Cmd::kHire: return T("+ Trupp", "+ Squad");
+		case Cmd::kDismiss: return a_squad ? T("Alle entlassen", "Dismiss all") : T("Entlassen", "Dismiss");
+		case Cmd::kHire: return T("Aktivieren", "Activate");
 		case Cmd::kAffinity: return T("Affinität +", "Affinity +");
 		default: return "";
 		}
@@ -370,22 +498,167 @@ namespace Squad
 		std::vector<Item> v;
 		const bool        con = m.group == Group::kConstellation;
 		auto              add = [&](Cmd c, bool a_enabled = true, bool a_danger = false) {
-            if (m_config.Has(c)) v.push_back({ c, CmdLabel(c, false), a_enabled, a_danger, c == Cmd::kHire });
+            if (!m_config.Has(c)) return;
+            const Glyph g = c == Cmd::kFollow ? Glyph::kFollow : c == Cmd::kHold ? Glyph::kHold : c == Cmd::kRally ? Glyph::kSummon :
+                            c == Cmd::kInventory ? Glyph::kInventory : c == Cmd::kHire ? Glyph::kPlus : c == Cmd::kDismiss ? Glyph::kMinus : Glyph::kNone;
+            v.push_back({ c, CmdLabel(c, false), a_enabled, a_danger, c == Cmd::kHire, kActCmd, g });
 		};
+		Item assign;
+		assign.act = kActAssign;
+		assign.label = AssignLabel();
 		if (m.active) {
 			// both, the current state's opposite first (the game's follower state can lag behind)
 			add(m.holding ? Cmd::kFollow : Cmd::kHold);
 			add(m.holding ? Cmd::kHold : Cmd::kFollow);
 			add(Cmd::kRally);
 			add(Cmd::kInventory);
+			v.push_back(assign);
 			if (con && m.id != m_main) add(Cmd::kMain);
 			add(Cmd::kDismiss, true, true);
 		} else {
 			add(Cmd::kHire, !m.locked);
 			add(Cmd::kRally, !m.locked);
+			v.push_back(assign);
 			if (con && m.id != m_main) add(Cmd::kMain, !m.locked);
 		}
 		return v;
+	}
+
+	// ---- squads ----
+
+	std::string App::AssignLabel() const
+	{
+		std::string pick = m_assignPick == -2                                             ? T("+ Neuer Trupp", "+ New squad")
+		                 : m_assignPick >= 0 && m_assignPick < int(m_squads.size()) ? m_squads[std::size_t(m_assignPick)].name
+		                                                                                   : T("Keiner", "None");
+		return T("Trupp:", "Squad:") + std::string("   \xE2\x80\xB9  ") + pick + "  \xE2\x80\xBA";
+	}
+
+	void App::Assign(uint32_t a_id, int a_squad)
+	{
+		std::string name;
+		for (const auto& m : m_members)
+			if (m.id == a_id) name = m.name;
+		for (auto& q : m_squads)
+			q.members.erase(std::remove_if(q.members.begin(), q.members.end(), [&](const auto& p) { return p.first == a_id; }), q.members.end());
+		if (a_squad >= 0 && a_squad < int(m_squads.size())) m_squads[std::size_t(a_squad)].members.push_back({ a_id, name });
+		SaveCharacter();
+	}
+
+	int App::NewSquad()
+	{
+		if (int(m_squads.size()) >= kMaxSquads) return -1;
+		SavedSquad q;
+		// the first free name and colour
+		for (const char* n : kSquadNames)
+			if (std::none_of(m_squads.begin(), m_squads.end(), [&](const SavedSquad& o) { return Lower(FirstName(o.name)) == Lower(n); })) {
+				q.name = n;
+				break;
+			}
+		if (q.name.empty()) q.name = T("Trupp ", "Squad ") + std::to_string(m_squads.size() + 1);
+		for (int c = 0; c < kMaxSquads; ++c)
+			if (std::none_of(m_squads.begin(), m_squads.end(), [&](const SavedSquad& o) { return o.color == c; })) {
+				q.color = c;
+				break;
+			}
+		m_squads.push_back(std::move(q));
+		SaveCharacter();
+		return int(m_squads.size()) - 1;
+	}
+
+	void App::Rename(int a_squad)
+	{
+		if (a_squad < 0 || a_squad >= int(m_squads.size())) return;
+		m_host.Keyboard("rename:" + std::to_string(a_squad), T("Name des Trupps", "The squad's name"), m_squads[std::size_t(a_squad)].name, 20);
+	}
+
+	std::vector<App::Item> App::SquadMenuItems(int a_squad) const
+	{
+		std::vector<Item> v;
+		if (a_squad < 0 || a_squad >= int(m_squads.size())) return v;
+		const SavedSquad& q = m_squads[std::size_t(a_squad)];
+		auto cmd = [&](Cmd c, Glyph g) {
+			if (m_config.Has(c)) v.push_back({ c, CmdLabel(c, false), true, false, false, kActCmd, g });
+		};
+		if (SquadActive(a_squad)) {
+			cmd(Cmd::kFollow, Glyph::kFollow);
+			cmd(Cmd::kHold, Glyph::kHold);
+			cmd(Cmd::kRally, Glyph::kSummon);
+			v.push_back({ Cmd::kCount, T("Umbenennen", "Rename"), true, false, false, kActRename });
+			if (m_config.Has(Cmd::kDismiss)) v.push_back({ Cmd::kDismiss, T("Deaktivieren", "Deactivate"), true, true, false, kActDeactivate, Glyph::kMinus });
+		} else {
+			if (m_config.Has(Cmd::kHire))
+				v.push_back({ Cmd::kHire, T("Aktivieren", "Activate"), !q.members.empty(), false, true, kActActivate, Glyph::kPlus });
+			v.push_back({ Cmd::kCount, T("Umbenennen", "Rename"), true, false, false, kActRename });
+			v.push_back({ Cmd::kCount, T("Löschen", "Delete"), true, true, false, kActDelete, Glyph::kMinus });
+		}
+		return v;
+	}
+
+	void App::RunGroup(Cmd a_cmd, const std::vector<uint32_t>& a_ids)
+	{
+		if (a_ids.empty()) return;
+		if (!m_config.Has(a_cmd)) {
+			NotSetUp(a_cmd);
+			return;
+		}
+		std::vector<std::string> lines;
+		for (const auto id : a_ids) {
+			Config::Target who{ id, {} };
+			for (const auto& m : m_members)
+				if (m.id == id) who.name = m.name;
+			for (auto& l : m_config.Lines(a_cmd, who)) lines.push_back(std::move(l));
+			// activating: everyone comes over too
+			if (a_cmd == Cmd::kHire && m_config.Has(Cmd::kRally))
+				for (auto& l : m_config.Lines(Cmd::kRally, who)) lines.push_back(std::move(l));
+		}
+		if (!RunLines(lines)) return;
+		m_host.Sound("ok");
+		for (const auto id : a_ids) {
+			if (a_cmd == Cmd::kHold) m_holding.insert(id);
+			if (a_cmd == Cmd::kFollow || a_cmd == Cmd::kHire || a_cmd == Cmd::kDismiss) m_holding.erase(id);
+			if (a_cmd == Cmd::kDismiss && m_main == id) m_main = 0;
+		}
+		SaveCharacter();
+	}
+
+	void App::RunSquadItem(const Item& a_item, int a_squad)
+	{
+		if (a_squad < 0 || a_squad >= int(m_squads.size())) return;
+		const SavedSquad& q = m_squads[std::size_t(a_squad)];
+		std::vector<uint32_t> along, away;
+		for (const auto& [id, name] : q.members)
+			for (const auto& m : m_members)
+				if (m.id == id) {
+					if (m.active) along.push_back(id);
+					else if (!m.locked && !m.dead) away.push_back(id);
+				}
+		switch (a_item.act) {
+		case kActCmd: RunGroup(a_item.cmd, along); break;
+		case kActDeactivate: RunGroup(Cmd::kDismiss, along); break;
+		case kActActivate:
+			if (away.empty()) {
+				m_host.Sound("back");  // nobody to bring (locked in for missions or not met)
+				return;
+			}
+			RunGroup(Cmd::kHire, away);
+			break;
+		case kActRename:
+			m_menu = false;
+			Rename(a_squad);
+			Redraw();
+			return;
+		case kActDelete:
+			m_squads.erase(m_squads.begin() + a_squad);
+			SaveCharacter();
+			m_host.Sound("ok");
+			break;
+		default: return;
+		}
+		m_menu = false;
+		Refresh();
+		FixSelection();
+		Redraw();
 	}
 
 	void App::NotSetUp(Cmd a_cmd)
@@ -533,6 +806,25 @@ namespace Squad
 				if (m_shown) Redraw();
 			}
 			return 0;
+		case kText:
+			// a squad's new name from the keyboard (A-Z, 0-9, space)
+			if (ev.target.rfind("rename:", 0) == 0 && ev.value == 1) {
+				const int q = std::atoi(ev.target.c_str() + 7);
+				const std::string name = Trim(ev.text);
+				if (q >= 0 && q < int(m_squads.size()) && !name.empty()) {
+					// the keyboard types capitals: "ALPHA TEAM" -> "Alpha Team"
+					std::string nice;
+					bool        start = true;
+					for (const char ch : name) {
+						nice += start || !(ch >= 'A' && ch <= 'Z') ? ch : char(ch - 'A' + 'a');
+						start = ch == ' ';
+					}
+					m_squads[std::size_t(q)].name = nice;
+					SaveCharacter();
+				}
+				if (m_shown) Redraw();
+			}
+			return 0;
 		case kDialog:
 			if (ev.value == 0 && ev.target == "dismiss" && m_pending) RunMember(Cmd::kDismiss, m_pending);
 			else if (ev.value == 0 && ev.target == "dismiss_all") RunSquad(Cmd::kDismiss);
@@ -557,44 +849,81 @@ namespace Squad
 		m_selId = 0;
 	}
 
-	int App::SquadKey(int a_key)
+	int App::MenuKey(int a_key)
 	{
-		const Member* sel = Selected();
-		if (m_menu && sel) {
-			const auto items = MemberItems(*sel);
-			if (items.empty()) {
-				m_menu = false;
-				Redraw();
-				return 1;
-			}
-			switch (a_key) {
-			case kUp: m_menuSel = (m_menuSel + int(items.size()) - 1) % int(items.size()); break;
-			case kDown: m_menuSel = (m_menuSel + 1) % int(items.size()); break;
-			case kEnter: {
-				const Item& it = items[std::size_t(std::clamp(m_menuSel, 0, int(items.size()) - 1))];
-				if (!it.enabled) {
-					m_host.Sound("back");  // locked in for a mission
-					return 1;
-				}
-				RunMember(it.cmd, sel->id);
-				return 1;
-			}
-			case kBack: m_menu = false; break;
-			default: return 1;
-			}
-			m_host.Sound("move");
+		const Member*     sel = m_squadMenu ? nullptr : Selected();
+		std::vector<Item> items;
+		if (m_squadMenu) items = SquadMenuItems(m_squadSel);
+		else if (sel) items = MemberItems(*sel);
+		if (items.empty()) {
+			m_menu = false;
 			Redraw();
 			return 1;
 		}
-		m_menu = false;
+		m_menuSel = std::clamp(m_menuSel, 0, int(items.size()) - 1);
+		const Item& it = items[std::size_t(m_menuSel)];
+		switch (a_key) {
+		case kUp: m_menuSel = (m_menuSel + int(items.size()) - 1) % int(items.size()); break;
+		case kDown: m_menuSel = (m_menuSel + 1) % int(items.size()); break;
+		case kLeft:
+		case kRight: {
+			if (it.act != kActAssign || !sel) return 1;
+			// none, the squads, a new one (while there is room); a squad is taken at once
+			std::vector<int> picks = { -1 };
+			for (int i = 0; i < int(m_squads.size()); ++i) picks.push_back(i);
+			if (int(m_squads.size()) < kMaxSquads) picks.push_back(-2);
+			int at = int(std::find(picks.begin(), picks.end(), m_assignPick) - picks.begin());
+			if (at >= int(picks.size())) at = 0;
+			at = (at + (a_key == kLeft ? -1 : 1) + int(picks.size())) % int(picks.size());
+			m_assignPick = picks[std::size_t(at)];
+			if (m_assignPick != -2) Assign(sel->id, m_assignPick);
+			break;
+		}
+		case kEnter: {
+			if (!it.enabled) {
+				m_host.Sound("back");  // locked in for a mission
+				return 1;
+			}
+			if (m_squadMenu) {
+				RunSquadItem(it, m_squadSel);
+				return 1;
+			}
+			if (it.act == kActAssign) {
+				if (m_assignPick == -2) {
+					// a new squad with this member, then its name
+					const int q = NewSquad();
+					if (q >= 0) {
+						Assign(sel->id, q);
+						m_assignPick = q;
+						m_host.Sound("ok");
+						Rename(q);
+					}
+				}
+				m_menu = false;
+				break;
+			}
+			RunMember(it.cmd, sel->id);
+			return 1;
+		}
+		case kBack: m_menu = false; break;
+		default: return 1;
+		}
+		m_host.Sound("move");
+		Redraw();
+		return 1;
+	}
 
-		const auto rows = TabRows();
-		std::vector<int> members;  // row positions of members
+	int App::SquadKey(int a_key)
+	{
+		if (m_menu) return MenuKey(a_key);
+
+		const auto       rows = TabRows();
+		std::vector<int> pick;  // positions of the rows that can be selected
 		int              cur = -1;
 		for (int i = 0; i < int(rows.size()); ++i)
-			if (rows[std::size_t(i)] >= 0) {
-				if (m_members[std::size_t(rows[std::size_t(i)])].id == m_selId) cur = int(members.size());
-				members.push_back(rows[std::size_t(i)]);
+			if (rows[std::size_t(i)].kind != ListRow::kHeading) {
+				if (IsSelected(rows[std::size_t(i)])) cur = int(pick.size());
+				pick.push_back(i);
 			}
 
 		if (m_button >= 0) {
@@ -606,7 +935,7 @@ namespace Squad
 			case kLeft: m_button = std::max(0, m_button - 1); break;
 			case kRight: m_button = std::min(last, m_button + 1); break;
 			case kDown:
-				if (members.empty()) return 1;
+				if (pick.empty()) return 1;
 				m_button = -1;
 				break;
 			case kUp: return 1;
@@ -630,7 +959,7 @@ namespace Squad
 					for (const auto& m : m_members) n += m.active ? 1 : 0;
 					if (!n) return 1;
 					m_host.Dialog("dismiss_all", T("Alle entlassen?", "Dismiss everyone?"),
-						std::to_string(n) + T(" Mitglieder verlassen den Trupp.", " members leave the squad."), T("Entlassen", "Dismiss"),
+						std::to_string(n) + T(" Mitglieder werden entlassen.", " members will be dismissed."), T("Entlassen", "Dismiss"),
 						T("Abbrechen", "Cancel"));
 					return 1;
 				}
@@ -647,23 +976,46 @@ namespace Squad
 		switch (a_key) {
 		case kUp:
 			if (cur <= 0) m_button = 0;  // the squad's commands (or only the settings button)
-			else m_selId = m_members[std::size_t(members[std::size_t(cur - 1)])].id;
+			else Select(rows[std::size_t(pick[std::size_t(cur - 1)])]);
 			break;
 		case kDown:
-			if (cur + 1 < int(members.size())) m_selId = m_members[std::size_t(members[std::size_t(cur + 1)])].id;
+			if (cur + 1 < int(pick.size())) Select(rows[std::size_t(pick[std::size_t(cur + 1)])]);
 			else return 1;
 			break;
 		case kLeft:
 		case kRight:
-			m_tab = 1 - m_tab;
-			m_selId = 0;
+			m_tab = (m_tab + (a_key == kLeft ? kTabCount - 1 : 1)) % kTabCount;
 			FixSelection();
 			break;
-		case kEnter:
+		case kEnter: {
+			if (m_tab == kTabSquads) {
+				if (m_squadSel == int(m_squads.size())) {
+					// a new squad: everyone along who is in none, then its name
+					const int q = NewSquad();
+					if (q < 0) return 1;
+					for (const auto& m : m_members)
+						if (m.active && SquadOf(m.id) < 0) m_squads[std::size_t(q)].members.push_back({ m.id, m.name });
+					SaveCharacter();
+					m_squadSel = q;
+					m_host.Sound("ok");
+					Rename(q);
+					Redraw();
+					return 1;
+				}
+				if (SquadMenuItems(m_squadSel).empty()) return 1;
+				m_squadMenu = true;
+				m_menu = true;
+				m_menuSel = 0;
+				break;
+			}
+			const Member* sel = Selected();
 			if (!sel || MemberItems(*sel).empty()) return 1;
+			m_squadMenu = false;
+			m_assignPick = SquadOf(sel->id);
 			m_menu = true;
 			m_menuSel = 0;
 			break;
+		}
 		default: return 0;  // Back: leave the app
 		}
 		m_host.Sound("move");
@@ -805,30 +1157,26 @@ namespace Squad
 		} else {
 			SquadScene s;
 			s.header = "SquadLink";
-			int active = 0, holding = 0, con[2] = { 0, 0 }, conAll[2] = { 0, 0 };
+			int active = 0, holding = 0;
 			// the squad's members only: the game's combat flag of the player stays set after a fight (first test)
 			bool anyCombat = false;
-			for (const auto& m : m_members) {
-				const int g = m.group == Group::kConstellation ? 0 : 1;
-				++conAll[g];
+			for (const auto& m : m_members)
 				if (m.active) {
-					++active, ++con[g];
+					++active;
 					holding += m.holding ? 1 : 0;
 					anyCombat = anyCombat || m.combat;
 				}
-			}
-			s.right = std::to_string(active) + T(" im Trupp", " in squad");
+			s.right = std::to_string(active) + T(" aktiv", " active");
 			if (holding) s.right += kDot + std::to_string(holding) + T(" hält Position", " holding");
 			s.combat = anyCombat;
 			s.combatLabel = T("IM KAMPF", "IN COMBAT");
 			s.idleLabel = "STAND-BY";
 			s.settingsLabel = T("Einstellungen", "Settings");  // a gear icon when the icon font has one
-			s.squadLabel = T("GANZER TRUPP", "WHOLE SQUAD");
+			s.squadLabel = T("ALLE AKTIVEN", "ALL ACTIVE");
 			for (const auto& it : SquadItems()) s.buttons.push_back({ it.label, it.enabled && active > 0, it.danger });
 			s.button = m_button;
 			s.settingsSel = m_button >= 0 && m_button == int(SquadItems().size());
-			s.tabs = { "Constellation (" + std::to_string(con[0]) + "/" + std::to_string(conAll[0]) + ")",
-				"Crew (" + std::to_string(con[1]) + "/" + std::to_string(conAll[1]) + ")" };
+			s.tabs = { T("Aktiv", "Active") + std::string(" (") + std::to_string(active) + ")", T("Trupps", "Squads"), T("Verfügbar", "Available") };
 			s.tab = m_tab;
 
 			auto chipOf = [&](const Member& m) -> std::string {
@@ -856,19 +1204,33 @@ namespace Squad
 				}
 				return sub;
 			};
+			auto tintOf = [](int a_tint) -> std::pair<bool, Rgb> {
+				if (a_tint == kTintConstellation) return { true, Rgb{ 243, 198, 62 } };
+				if (a_tint == kTintCrew) return { true, Rgb{ 143, 180, 217 } };
+				if (a_tint == kTintActive) return { true, Rgb{ 79, 194, 122 } };
+				if (a_tint >= 0) return { true, SquadColor(a_tint) };
+				return { false, Rgb{} };
+			};
+			// a squad's state: what its members along do
+			auto squadState = [&](int q, int& a_along) {
+				int follow = 0, hold = 0;
+				for (const auto& m : m_members)
+					if (m.active && SquadOf(m.id) == q) (m.holding ? hold : follow)++;
+				a_along = follow + hold;
+				if (!a_along) return std::string();
+				return hold && follow ? T("Gemischt", "Mixed") : hold ? T("Hält Position", "Holding position") : T("Folgt", "Following");
+			};
 
 			const auto rows = TabRows();
-			int        nActive = 0, nAvail = 0;
-			for (const int r : rows)
-				if (r >= 0) (m_members[std::size_t(r)].active ? nActive : nAvail)++;
-			for (const int r : rows) {
+			for (const auto& r : rows) {
 				Row row;
-				if (r < 0) {
+				if (r.kind == ListRow::kHeading) {
 					row.heading = true;
-					row.name = r == -1 ? T("IM TRUPP", "IN SQUAD") : T("VERFÜGBAR", "AVAILABLE");
-					row.count = std::to_string(r == -1 ? nActive : nAvail);
-				} else {
-					const Member& m = m_members[std::size_t(r)];
+					row.name = r.label;
+					row.count = std::to_string(r.count);
+					std::tie(row.tinted, row.tint) = tintOf(r.tint);
+				} else if (r.kind == ListRow::kMember) {
+					const Member& m = m_members[std::size_t(r.index)];
 					row.name = m.name;
 					row.sub = subOf(m);
 					row.cond = m.cond;
@@ -876,14 +1238,72 @@ namespace Squad
 					row.locked = m.locked;
 					row.combat = m.active && m.combat;
 					row.chip = chipOf(m);
-					if (m.id == m_selId && m_button < 0) s.sel = int(s.rows.size());
+				} else if (r.kind == ListRow::kSquad) {
+					const SavedSquad& q = m_squads[std::size_t(r.index)];
+					int               along = 0;
+					const std::string state = squadState(r.index, along);
+					row.name = q.name;
+					row.tinted = true;
+					row.tint = SquadColor(q.color);
+					row.cond = Condition::kNominal;
+					row.active = along > 0;
+					if (along) {
+						row.sub = state + kDot + std::to_string(along) + "/" + std::to_string(q.members.size());
+						row.chip = T("AKTIV", "ACTIVE");
+					} else {
+						for (std::size_t k = 0; k < q.members.size(); ++k) row.sub += (k ? ", " : "") + FirstName(q.members[k].second);
+						if (q.members.empty()) row.sub = T("Noch leer", "Empty so far");
+						row.chip = std::to_string(q.members.size());
+					}
+				} else {
+					int free = 0;
+					for (const auto& m : m_members) free += m.active && SquadOf(m.id) < 0 ? 1 : 0;
+					row.name = T("+ Neuer Trupp", "+ New squad");
+					row.sub = free ? T("Mit allen Aktiven ohne Trupp", "With everyone active in no squad") : T("Mitglieder im Menü zuordnen", "Assign members in their menu");
+					row.active = false;
 				}
+				if (r.kind != ListRow::kHeading && IsSelected(r) && m_button < 0) s.sel = int(s.rows.size());
 				s.rows.push_back(std::move(row));
 			}
-			s.empty = m_tab == 0 ? T("Noch kein Constellation-Mitglied getroffen.", "No Constellation member met yet.")
-			                     : T("Noch keine Crew angeheuert.", "No crew hired yet.");
+			s.empty = m_tab == kTabActive    ? T("Niemand ist gerade dabei.", "Nobody is along right now.")
+			        : m_tab == kTabAvailable ? T("Noch niemand angeheuert oder getroffen.", "Nobody hired or met yet.")
+			                                 : "";
 
-			if (const Member* m = Selected()) {
+			int aw = 0, ah = 0;
+			AvatarSize(w, h, aw, ah);
+			if (m_tab == kTabSquads && m_squadSel >= 0 && m_squadSel < int(m_squads.size())) {
+				// a squad: its members as tiles
+				const SavedSquad& q = m_squads[std::size_t(m_squadSel)];
+				Detail&           d = s.detail;
+				int               along = 0;
+				const std::string state = squadState(m_squadSel, along);
+				d.show = true;
+				d.squad = true;
+				d.phase = m_anim;
+				d.name = q.name;
+				d.tint = SquadColor(q.color);
+				d.active = along > 0;
+				d.sub = std::to_string(q.members.size()) + T(" Mitglieder", " members") + kDot + (along ? state : T("gespeichert", "saved"));
+				for (const auto& [id, name] : q.members) {
+					Detail::Tile t;
+					t.name = name;
+					t.initials = Initials(name);
+					t.avatar = Avatar(name, aw, ah);
+					for (const auto& m : m_members)
+						if (m.id == id) t.active = m.active, t.cond = m.cond;
+					d.tiles.push_back(std::move(t));
+				}
+				d.hint = q.members.empty() ? T("Mitglieder im Menü eines Begleiters zuordnen: Trupp ‹ › wählen.",
+				                               "Assign members in a companion's menu: pick the squad with ‹ ›.")
+				       : along            ? T("Enter: Befehle nur für diesen Trupp.", "Enter: orders for this squad only.")
+				                          : T("Aktivieren heuert alle an und ruft sie herbei.", "Activate hires everyone and brings them over.");
+				if (m_menu && m_squadMenu) {
+					s.menu.open = true;
+					s.menu.title = T("Trupp ", "Squad ") + q.name;
+					for (const auto& it : SquadMenuItems(m_squadSel)) s.menu.items.push_back({ it.label, it.enabled, it.danger, it.good, it.glyph });
+					s.menu.sel = std::clamp(m_menuSel, 0, std::max(0, int(s.menu.items.size()) - 1));
+				}
+			} else if (const Member* m = Selected()) {
 				Detail& d = s.detail;
 				d.show = true;
 				d.phase = m_anim;
@@ -891,15 +1311,15 @@ namespace Squad
 				d.robot = m_config.IsRobot(m->name);
 				d.name = m->name;
 				d.initials = Initials(m->name);
-				int aw = 0, ah = 0;
-				AvatarSize(w, h, aw, ah);
 				d.avatar = Avatar(m->name, aw, ah);
 				d.cond = m->cond;
 				d.active = m->active;
 				d.combat = m->combat;
 				d.health = m->health;
 				d.chip = chipOf(*m);
-				const std::string group = m->group == Group::kConstellation ? "Constellation" : "Crew";
+				const int         sq = SquadOf(m->id);
+				const std::string group = (m->group == Group::kConstellation ? "Constellation" : "Crew") +
+				                          (sq >= 0 ? kDot + T("Trupp ", "Squad ") + m_squads[std::size_t(sq)].name : std::string());
 				if (m->active) {
 					d.sub = group + (m->id == m_main ? kDot + T("Hauptbegleiter", "Main companion") : std::string());
 					d.condLabel = T("Zustand", "Condition");
@@ -916,26 +1336,24 @@ namespace Squad
 					d.rows.push_back({ T("Ort", "Place"), m->where.empty() ? T("Unbekannt", "Unknown") : m->where });
 					d.rows.push_back({ "Status", m->locked ? T("Für eine Mission festgelegt", "Locked in for a mission") : T("Verfügbar", "Available") });
 				}
-				for (const auto& it : MemberItems(*m)) d.actions.push_back({ it.label, it.enabled, it.danger, it.good });
-				if (m_menu) {
+				if (m_menu && !m_squadMenu) {
 					s.menu.open = true;
 					s.menu.title = m->name;
-					for (const auto& it : MemberItems(*m)) {
-						const Glyph g = it.cmd == Cmd::kFollow ? Glyph::kFollow : it.cmd == Cmd::kHold ? Glyph::kHold :
-						                it.cmd == Cmd::kRally ? Glyph::kSummon : it.cmd == Cmd::kInventory ? Glyph::kInventory : Glyph::kNone;
-						s.menu.items.push_back({ it.label, it.enabled, it.danger, it.good, g });
-					}
-					s.menu.sel = std::clamp(m_menuSel, 0, int(s.menu.items.size()) - 1);
+					for (const auto& it : MemberItems(*m)) s.menu.items.push_back({ it.label, it.enabled, it.danger, it.good, it.glyph });
+					s.menu.sel = std::clamp(m_menuSel, 0, std::max(0, int(s.menu.items.size()) - 1));
 				}
 			}
 
-			if (m_menu) s.prompts = { { kArrowsUD, T("Befehl", "Order") }, { "Enter", T("Ausführen", "Run") }, { back, T("Schließen", "Close") } };
+			const bool assignLine = m_menu && !m_squadMenu && s.menu.sel >= 0 && s.menu.sel < int(s.menu.items.size()) && Selected() &&
+			                        MemberItems(*Selected())[std::size_t(s.menu.sel)].act == kActAssign;
+			if (assignLine) s.prompts = { { kArrowsUD, T("Befehl", "Order") }, { kArrowsLR, T("Trupp", "Squad") }, { back, T("Schließen", "Close") } };
+			else if (m_menu) s.prompts = { { kArrowsUD, T("Befehl", "Order") }, { "Enter", T("Ausführen", "Run") }, { back, T("Schließen", "Close") } };
 			else if (m_button >= 0)
 				s.prompts = { { kArrowsLR, T("Wählen", "Select") }, { "\xE2\x86\x93", T("Liste", "List") }, { "Enter", T("Ausführen", "Run") },
 					{ back, T("Zurück", "Back") } };
 			else
-				s.prompts = { { kArrowsLR, T("Gruppe", "Group") }, { kArrowsUD, T("Wählen", "Select") }, { "Enter", T("Befehle", "Orders") },
-					{ back, T("Zurück", "Back") } };
+				s.prompts = { { kArrowsLR, T("Seite", "Page") }, { kArrowsUD, T("Wählen", "Select") },
+					{ "Enter", m_tab == kTabSquads ? T("Optionen", "Options") : T("Befehle", "Orders") }, { back, T("Zurück", "Back") } };
 			draw = [s = std::move(s), w, h]() { return DrawSquad(s, w, h); };
 		}
 

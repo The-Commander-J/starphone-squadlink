@@ -3,17 +3,21 @@
 Dein Trupp als App für die Starfield-Mod [StarPhone Pro Max](https://www.nexusmods.com/starfield/mods/18959), gedacht
 für die Zusammenarbeit mit [The Gang's All Here](https://www.nexusmods.com/starfield/mods/7469) (TGAH).
 
-- Alle aktiven Follower, getrennt nach **Constellation** und **Crew**, mit Zustand statt Zahlen:
+- Drei Seiten (← / →): **Aktiv** (alle, die gerade dabei sind, nach Trupp gegliedert), **Trupps** und
+  **Verfügbar** (Constellation und Crew), mit Zustand statt Zahlen:
   **NOMINAL** (grün, über 60 % Lebenspunkte), **CAUTION** (gelb, 30–60 %), **CRITICAL** (rot, unter 30 %),
   **DOWN** (kampfunfähig)
+- **Trupps** (bis zu 6, pro Charakter gespeichert): Mitglieder im Menü eines Begleiters mit *Trupp ‹ ›* zuordnen
+  (oder *+ Neuer Trupp*), Namen über die Handytastatur. Aktive Trupps bekommen eigene Befehle (Folgen, Position halten,
+  Herbeirufen, Deaktivieren); gespeicherte lassen sich mit *Aktivieren* auf einmal anheuern und herbeirufen
 - Topografischer, grünlicher Hintergrund; Herzmonitor (EKG) mit Puls neben dem Avatar, Lebensleiste darunter (Roboter wie Vasco: Oszilloskop des Energiekerns, INI `[status] robots`): ruhig und grün in Bereitschaft, schneller und höher im Kampf, gelb verwundet, rot kritisch, Nulllinie bei kampfunfähig
 - Kampfstatus für jeden Follower und für dich (oben rechts grün **STAND-BY** oder rot **IM KAMPF** mit Warndreieck)
-- Darunter alle **verfügbaren** Mitglieder, die du schon angeheuert oder rekrutiert hast, mit Ort, auch auf
+- Unter **Verfügbar** alle Mitglieder, die du schon angeheuert oder rekrutiert hast, mit Ort, auch auf
   Außenposten oder anderen Schiffen; für eine Mission
   festgelegte Begleiter erscheinen als **GESPERRT**
 - **Truppbefehle** für alle: Folgen, Position halten, Sammeln, Alle entlassen
-- **Einzelbefehle** direkt aus der Liste (Enter): Position halten / Folgen, Herbeirufen, Inventar, Als Hauptbegleiter,
-  - Entlassen (ohne Rückfrage); für Verfügbare: + Trupp, Herbeirufen, Als Hauptbegleiter
+- **Einzelbefehle** direkt aus der Liste (Enter), mit Linien-Icons: Position halten / Folgen, Herbeirufen, Inventar, Trupp,
+  Als Hauptbegleiter, Entlassen (ohne Rückfrage); für Verfügbare: Aktivieren, Herbeirufen, Trupp, Als Hauptbegleiter
 - Entlassen, Anheuern, Position halten und Folgen reparieren rufen dieselben Funktionen auf wie das TGAH-Terminal;
   ohne TGAH fällt die App auf das Folgen-System des Spiels zurück (Entlassen / Anheuern gibt es dann nicht)
 - Avatarbild pro Mitglied (optional), Push-Benachrichtigung und Warnzeile auf dem Startbildschirm, wenn jemand kritisch oder kampfunfähig ist

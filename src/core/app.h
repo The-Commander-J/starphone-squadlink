@@ -61,6 +61,8 @@ namespace Squad
 		virtual void Notify(const std::string& a_title, const std::string& a_text) = 0;
 		virtual void Dialog(const std::string& a_tag, const std::string& a_title, const std::string& a_text, const std::string& a_button0,
 			const std::string& a_button1) = 0;
+		// the phone's keyboard (A-Z, 0-9, space); the answer comes as kText with a_tag as the target
+		virtual void        Keyboard(const std::string&, const std::string&, const std::string&, int) {}
 		virtual void        Sound(const std::string& a_name) = 0;
 		virtual bool        PreferGerman() = 0;
 		virtual void        Post(Job a_job) = 0;
@@ -91,6 +93,16 @@ namespace Squad
 		Condition   cond = Condition::kUnknown;
 	};
 
+	// a squad the player put together (Alpha, Bravo, ...): kept per character, members by id
+	struct SavedSquad
+	{
+		std::string                                  name;
+		int                                          color = 0;  // index into the squad colours
+		std::vector<std::pair<uint32_t, std::string>> members;  // id, name (for those not around)
+	};
+
+	inline constexpr int kMaxSquads = 6;
+
 	class App
 	{
 	public:
@@ -115,6 +127,12 @@ namespace Squad
 		const std::set<uint32_t>&  Holding() const { return m_holding; }
 		uint32_t                   MainId() const { return m_main; }
 		const std::string&         Widget() const { return m_widget; }
+		const std::vector<SavedSquad>& Squads() const { return m_squads; }
+		int                        SquadSel() const { return m_squadSel; }
+		int                        SquadOf(uint32_t a_id) const;  // -1: in none
+		bool                       SquadActive(int a_squad) const;  // someone of it is along
+
+		enum Tabs { kTabActive = 0, kTabSquads = 1, kTabAvailable = 2, kTabCount = 3 };
 
 	private:
 		bool        German() const;
@@ -127,17 +145,39 @@ namespace Squad
 		void Learn(uint32_t a_id, const std::string& a_name);
 		void Watch();          // home screen line and the down message
 
-		// the rows of the current tab: indices into m_members (-1: a heading)
-		std::vector<int> TabRows() const;
-		const Member*    Selected() const;
-		void             FixSelection();
+		// the rows of the current tab
+		struct ListRow
+		{
+			enum Kind { kHeading, kMember, kSquad, kNewSquad } kind = kHeading;
+			int         index = -1;  // into m_members / m_squads
+			std::string label;       // headings
+			int         count = 0;
+			int         tint = -1;   // -1 none, 0.. squad colours, kTint* below
+		};
+		static constexpr int kTintConstellation = 100, kTintCrew = 101, kTintActive = 102;
+		std::vector<ListRow> TabRows() const;
+		bool                 IsSelected(const ListRow& a_row) const;
+		void                 Select(const ListRow& a_row);
+		const Member*        Selected() const;  // a member row (not on the squads tab)
+		void                 FixSelection();
 
+		enum Act { kActCmd, kActAssign, kActRename, kActDelete, kActActivate, kActDeactivate };
 		struct Item
 		{
 			Cmd         cmd = Cmd::kCount;
 			std::string label;
 			bool        enabled = true, danger = false, good = false;  // good: green (+ Squad)
+			Act         act = kActCmd;
+			Glyph       glyph = Glyph::kNone;
 		};
+		std::vector<Item> SquadMenuItems(int a_squad) const;
+		std::string       AssignLabel() const;
+		void              Assign(uint32_t a_id, int a_squad);
+		int               NewSquad();  // -1: no room
+		void              Rename(int a_squad);
+		void              RunSquadItem(const Item& a_item, int a_squad);
+		void              RunGroup(Cmd a_cmd, const std::vector<uint32_t>& a_ids);  // the member command for each
+		int               MenuKey(int a_key);
 		std::vector<Item> SquadItems() const;
 		std::vector<Item> MemberItems(const Member& a_m) const;
 		void              RunSquad(Cmd a_cmd);
@@ -167,6 +207,7 @@ namespace Squad
 		std::map<uint32_t, std::string> m_known;  // members met: id -> name
 		std::set<uint32_t>              m_holding;
 		uint32_t                        m_main = 0;
+		std::vector<SavedSquad>         m_squads;
 
 		std::vector<CrewInfo> m_crew, m_roster;
 		std::vector<Member>   m_members;  // active first
@@ -180,6 +221,9 @@ namespace Squad
 		uint32_t m_selId = 0;
 		bool     m_menu = false;
 		int      m_menuSel = 0;
+		bool     m_squadMenu = false;  // the open menu is a squad's (else a member's)
+		int      m_squadSel = 0;       // the squads tab: a squad, m_squads.size() = "+ New squad"
+		int      m_assignPick = -1;    // the member menu's squad line: -1 none, 0.. a squad, -2 a new one
 		uint32_t m_pending = 0;  // the member a dialog asks about
 		int      m_settingsSel = 0;
 		bool     m_fixDone = false;  // the squad's following was just fixed (settings)
