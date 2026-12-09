@@ -423,36 +423,74 @@ namespace Squad
 				if (d.combat) bpm += 26 + 10 * hash(id, 3), amp += 0.22f;
 			}
 			amp = std::min(0.95f, amp);
-			const float pH = 0.05f + 0.2f * hash(id, 4), tH = (hash(id, 9) < 0.2f ? -1.0f : 1.0f) * (0.1f + 0.3f * hash(id, 5)), qrs = 0.6f + 0.9f * hash(id, 6), sD = 0.1f + 0.45f * hash(id, 7);
-			const float beats = bpm / 60.0f * 3.0f;
-			const float period = float(w) / beats;
-			const float shift = std::fmod(float(d.phase) * float(w) / 30.0f + hash(id, 8) * period, period);
-			const int   mid = y + h * 3 / 5, t = std::max(2, int(2.5f * s));
-			auto        wave = [&](float u) {  // u: 0..1 within one beat; returns -1..1 (up is positive)
+			const float pH = 0.08f + 0.12f * hash(id, 4), tH = 0.16f + 0.2f * hash(id, 5);
+			const float qrs = 0.85f + 0.3f * hash(id, 6), sD = 0.12f + 0.3f * hash(id, 7);
+			// a sweep like a real monitor: the trace stands still, a bright head writes it from left to right and wipes
+			// the old sweep just ahead of it. About 2.5 cm a second: in a narrow box fewer seconds, so the spikes stay
+			// wide enough to draw cleanly.
+			const float period = 60.0f / bpm;                                          // seconds a beat
+			const float pps = std::max(30.0f, 62.0f * s);                              // pixels a second
+			const float span = float(w - 4) / pps;                                     // seconds across the box
+			const float now = float(d.phase) * 0.1f + hash(id, 8) * 40.0f;             // seconds (one redraw is 0.1 s)
+			const float k = std::min(1.0f, period / 0.62f);                            // a fast heart: a shorter beat
+			const int   mid = y + h * 3 / 5, t = std::max(2, int(2.2f * s));
+			auto        wave = [&](float a_t) {  // a_t: seconds; returns about -0.3..1 (up is positive)
                 if (flat) return 0.0f;
-                const float r0 = 0.25f, rw = 0.04f * qrs;  // the R spike: start, half width
-                if (u > 0.08f && u < 0.16f) return pH * std::sin((u - 0.08f) / 0.08f * 3.14159f);                // P
-                if (u > r0 - 0.03f && u < r0) return -0.15f * (u - (r0 - 0.03f)) / 0.03f;                          // Q
-                if (u >= r0 && u < r0 + rw) return -0.15f + 1.15f * (u - r0) / rw;                                  // R up
-                if (u >= r0 + rw && u < r0 + 2 * rw) return 1.0f - (1.0f + sD) * (u - r0 - rw) / rw;               // R down
-                if (u >= r0 + 2 * rw && u < r0 + 2 * rw + 0.03f) return -sD + sD * (u - r0 - 2 * rw) / 0.03f;      // S
-                if (u > 0.45f && u < 0.62f) return tH * std::sin((u - 0.45f) / 0.17f * 3.14159f);                // T
-                return 0.0f;
+                const float beatNo = std::floor(a_t / period);
+                const float b = (a_t - beatNo * period) / k;  // seconds into this beat (scaled)
+                // each beat a little different, like a real one
+                const float var = 1.0f + 0.06f * (hash(id ^ uint32_t(int64_t(beatNo) & 0xFFFFFFFF), 11) - 0.5f);
+                auto bell = [](float x) { return x <= 0 || x >= 1 ? 0.0f : std::sin(x * 3.14159f) * std::sin(x * 3.14159f); };
+                float v = 0.0f;
+                v += pH * bell(b / 0.09f);                                                       // P
+                const float q0 = 0.16f, qw = 0.025f * qrs, rw = 0.03f * qrs, sw = 0.035f * qrs;
+                if (b >= q0 && b < q0 + qw) v -= 0.12f * (b - q0) / qw;                          // Q
+                else if (b >= q0 + qw && b < q0 + qw + rw) v += -0.12f + 1.12f * var * (b - q0 - qw) / rw;  // R up
+                else if (b >= q0 + qw + rw && b < q0 + qw + 2 * rw)                              // R down
+                    v += var - (var + sD) * (b - q0 - qw - rw) / rw;
+                else if (b >= q0 + qw + 2 * rw && b < q0 + qw + 2 * rw + sw)                     // S back to the line
+                    v += -sD + sD * (b - q0 - qw - 2 * rw) / sw;
+                v += tH * std::pow(bell((b - 0.36f) / 0.2f), 0.8f);                              // T
+                return v + 0.015f * std::sin(a_t * 1.7f);                                         // breathing
 			};
-			int lastY = -1;
+			// the head and the start of this sweep
+			const float sweep = std::floor(now / span) * span;
+			const int   head = int((now - sweep) * pps);
+			const int   gap = std::max(4, int(10 * s));
+			const float sub = 1.0f / pps;
+			int         lastY = -1;
 			for (int i = 0; i < w - 4; ++i) {
-				const float u = std::fmod(float(i) + shift, period) / period;
-				const int   py = mid - int(wave(u) * amp * float(h) * 0.55f);
-				const int   y0 = lastY < 0 ? py : std::min(lastY, py), y1 = lastY < 0 ? py : std::max(lastY, py);
-				// brighter towards the newest part (the right)
-				const float a = 0.35f + 0.65f * float(i) / float(w);
+				if (i > head && i <= head + gap) {  // wiped
+					lastY = -1;
+					continue;
+				}
+				// this column's time: this sweep left of the head, the last one right of it
+				const float t0 = (i <= head ? sweep : sweep - span) + float(i) / pps;
+				// the highest and lowest point within the column: spikes always reach their full height
+				float lo = 1e9f, hi = -1e9f;
+				for (int k2 = 0; k2 <= 6; ++k2) {
+					const float v = wave(t0 + sub * float(k2) / 6.0f);
+					lo = std::min(lo, v), hi = std::max(hi, v);
+				}
+				const float scale = amp * float(h) * 0.55f;
+				int         y0 = mid - int(std::lround(hi * scale)), y1 = mid - int(std::lround(lo * scale));
+				if (lastY >= 0) y0 = std::min(y0, lastY), y1 = std::max(y1, lastY);
+				// older is dimmer: just behind the head the brightest
+				const int   age = i <= head ? head - i : head + (w - 4) - i;
+				const float a = 0.3f + 0.7f * (1.0f - float(age) / float(w));
 				c.Fill(x + 2 + i, y0 - t / 2, 1, y1 - y0 + t, col, a);
-				lastY = py;
+				lastY = mid - int(std::lround(wave(t0 + sub) * scale));
+			}
+			// the head: a bright dot
+			if (head >= 0 && head < w - 4) {
+				const int hy0 = mid - int(std::lround(wave(now) * amp * float(h) * 0.55f));
+				c.Fill(x + 2 + head - t / 2, hy0 - t, t + 1, 2 * t, Rgb{ 230, 255, 236 }, 0.85f);
 			}
 			// a heart that beats with the trace and the rate (it wavers a little), top left
 			if (h > int(40 * s)) {
 				const float f = 17.0f * s;
-				const float since = std::fmod(float(w - 4) + shift - period * 0.25f, period) / period;  // 0 just after a beat
+				const float rAt = (0.16f + 0.025f + 0.03f) * std::min(1.0f, period / 0.62f);  // the R peak, seconds into a beat
+				const float since = std::fmod(now - rAt + period * 8.0f, period) / period;       // 0 just after a beat
 				// the heart grows from its own centre right after a beat and settles again
 				const float beat = flat ? 0.0f : std::exp(-since * 14.0f);
 				const float rmax = 8.0f * s;
