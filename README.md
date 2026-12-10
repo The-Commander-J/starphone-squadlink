@@ -53,7 +53,8 @@ Die Liste aktualisiert sich jede Sekunde, solange die App offen ist. Bei weggest
 Sekunden, ob jemand kampfunfähig ist (Push-Benachrichtigung und Warnzeile auf dem Startbildschirm, beides abschaltbar).
 
 **Einstellungen** (Zahnrad rechts neben den Truppbefehlen, oder *Einstellungen > App-Einstellungen* des Handys): Sprache, Warnzeile auf dem Startbildschirm
-(zeigt z. B. „Sam Coe kritisch“, wenn jemand im Trupp kritisch oder kampfunfähig ist), Push-Benachrichtigung bei Kampfunfähigkeit und
+(zeigt z. B. „Sam Coe kritisch“, wenn jemand im Trupp kritisch oder kampfunfähig ist), Push-Benachrichtigung bei Kampfunfähigkeit, *Texteingabe (Trupp-Namen)*: Automatisch (Controller angeschlossen = Handy-Tastatur, sonst PC-Tastatur),
+Controller oder Tastatur (die Spielsteuerung ist beim Tippen gesperrt, Enter speichert, Esc oder B bricht ab) und
 *Folgen reparieren (ganzer Trupp)*: die Reparatur aus dem TGAH-Terminal für alle im Trupp, wenn jemand hängt oder nicht mehr folgt.
 
 ## Befehle und The Gang's All Here: `StarPhoneSquadLink.ini`

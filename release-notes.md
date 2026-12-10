@@ -14,5 +14,6 @@ StarPhone Squad Link: dein Trupp auf dem StarPhone Pro Max.
 - Layout passt sich auch fast quadratischen Handy-Bildschirmen an
 - Hintergrund im Stil des Handys mit dezenter grüner Topografie und Scanlines
 - Linien-Icons im Befehlsmenü (Position halten, Folgen, Herbeirufen, Inventar)
+- Trupp-Namen über Handy-Tastatur (Controller) oder PC-Tastatur mit allen Zeichen; Einstellung Texteingabe: Automatisch / Controller / Tastatur
 
 Installation: ZIP in den Starfield-Ordner entpacken oder mit MO2 / Vortex installieren.

@@ -58,7 +58,8 @@ namespace Squad
 		int                                              hotRow = -1;  // a row drawn red (combat)
 		std::vector<Button>                              actions;
 		std::string                                      hint;  // under the facts (e.g. how to set up the commands)
-		int                                              phase = 0;  // the heart monitor's movement (one step a redraw)
+		int                                              phase = 0;  // running names (one step a redraw)
+		float                                            time = -1;  // seconds for the heart monitor (-1: phase / 10)
 		uint32_t                                         seed = 0;   // the member's id: each has a heart of their own
 		bool                                             robot = false;  // an oscilloscope of the power core instead
 		// a saved squad instead of a member: its name in its colour, the members as tiles
@@ -100,6 +101,10 @@ namespace Squad
 		Menu                     menu;
 		Prompts                  prompts;
 		std::string              promptsLeft;
+		// typing a name on the PC keyboard: a box over the panel
+		bool                     typing = false;
+		std::string              typingTitle, typingText, typingHint;
+		bool                     caret = true;
 	};
 
 	struct SettingsScene

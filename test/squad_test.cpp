@@ -99,6 +99,12 @@ namespace
 			dialogText = text;
 		}
 		void Keyboard(const std::string& tag, const std::string&, const std::string& text, int) override { keyboardTag = tag, keyboardText = text; }
+		bool               captured = false;
+		uint32_t           pad = kPadA;  // a controller: the phone's keyboard (automatic)
+		std::vector<Typed> typed;
+		bool               Capture(bool on) override { return captured = on, true; }
+		std::vector<Typed> TakeTyped() override { auto t = std::move(typed); typed.clear(); return t; }
+		uint32_t           PadButtons() override { return pad; }
 		void Sound(const std::string& s) override { lastSound = s; }
 		bool PreferGerman() override { return german; }
 		void Post(Job j) override
@@ -385,6 +391,19 @@ namespace
 		CHECK(app.Squads().size() == 2 && app.SquadOf(0x59A9) == 1 && host.keyboardTag == "rename:1");
 		app.OnEvent({ kText, "rename:1", 0, 0, "" });  // cancelled: keeps Bravo
 		CHECK(app.Squads()[1].name == "Bravo");
+		// the PC keyboard (automatic, no controller button held): typed in the app, every character
+		host.pad = 0;
+		Key(app, kEnter);  // Bravo's menu
+		for (int i = 0; i < 3; ++i) Key(app, kDown);  // Folgen, Position halten, Herbeirufen, Umbenennen
+		host.keyboardTag.clear();
+		Key(app, kEnter);
+		CHECK(app.Typing() && host.keyboardTag.empty() && host.captured);
+		host.typed = { { Typed::kBackspace, "" }, { Typed::kChar, "\xC3\xB6" }, { Typed::kChar, "!" } };  // "Brav" + "ö!"
+		app.OnEvent({ kTimer, "type", 0, 0, "" });
+		Save(host, "squad_18_typing_de.png");
+		host.typed = { { Typed::kEnter, "" } };
+		app.OnEvent({ kTimer, "type", 0, 0, "" });
+		CHECK(!app.Typing() && !host.captured && app.Squads()[1].name == "Brav\xC3\xB6!");
 		Key(app, kLeft);
 		CHECK(app.Tab() == App::kTabActive);
 
@@ -461,6 +480,12 @@ namespace
 		CHECK(host.widget.empty());
 		Save(host, "squad_4b_settings_hint_de.png");
 		Key(app, kDown);
+		Key(app, kDown);
+		Key(app, kRight);  // text input: controller
+		CHECK(host.store[kGlobal]["settings"].find("\"textInput\":1") != std::string::npos);
+		Key(app, kLeft);
+		Key(app, kLeft);  // keyboard
+		CHECK(host.store[kGlobal]["settings"].find("\"textInput\":2") != std::string::npos);
 		Key(app, kDown);  // fix following (whole squad): runs the TGAH repair for each member
 		host.console.clear();
 		Key(app, kEnter);
@@ -486,7 +511,7 @@ namespace
 		host.w = 1332, host.h = 990;
 		Open(app);
 		Save(host, "squad_9_square_de.png");
-		CHECK(host.timers["anim"] == 100);
+		CHECK(host.timers["anim"] == 50);
 
 		// the phone of the first test: 636 x 566 (screen_aspect 0.88, rotated)
 		app.OnEvent({ kClose, "", 0, 0, "" });

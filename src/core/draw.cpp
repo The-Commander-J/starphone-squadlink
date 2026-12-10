@@ -431,7 +431,7 @@ namespace Squad
 			const float period = 60.0f / bpm;                                          // seconds a beat
 			const float pps = std::max(30.0f, 62.0f * s);                              // pixels a second
 			const float span = float(w - 4) / pps;                                     // seconds across the box
-			const float now = float(d.phase) * 0.1f + hash(id, 8) * 40.0f;             // seconds (one redraw is 0.1 s)
+			const float now = (d.time >= 0 ? d.time : float(d.phase) * 0.1f) + hash(id, 8) * 40.0f;  // seconds
 			const float k = std::min(1.0f, period / 0.62f);                            // a fast heart: a shorter beat
 			const int   mid = y + h * 3 / 5, t = std::max(2, int(2.2f * s));
 			auto        wave = [&](float a_t) {  // a_t: seconds; returns about -0.3..1 (up is positive)
@@ -828,6 +828,31 @@ namespace Squad
 				c.Text(tx, iy + int(10 * s), c.Fit(b.label, mf, mx + mw - int(18 * s) - tx), mf, ink);
 				iy += ih;
 			}
+		}
+
+		if (v.typing) {
+			// a squad's name on the PC keyboard: a box in the middle
+			c.Fill(0, 0, W, g.promptTop, Rgb{ 0, 0, 0 }, 0.55f);
+			const float tf = 24.0f * s;
+			const int   bw = std::min(W - 2 * g.pad, int(560 * s)), bh = int(150 * s);
+			const int   bx = (W - bw) / 2, by = std::max(g.headerBottom, (g.headerBottom + g.promptTop - bh) / 2);
+			c.Fill(bx, by, bw, bh, Rgb{ 17, 31, 26 });
+			c.Frame(bx, by, bw, bh, 2, kInk);
+			c.Text(bx + int(20 * s), by + int(14 * s), c.Fit(v.typingTitle, 16.0f * s, bw - int(40 * s)), 16.0f * s, kDim);
+			const int fx = bx + int(20 * s), fy = by + int(46 * s), fw = bw - int(40 * s), fh = int(46 * s);
+			c.Fill(fx, fy, fw, fh, kSelBg);
+			c.Frame(fx, fy, fw, fh, std::max(2, int(3 * s)), kInk);
+			// the end of the name when it is longer than the field
+			std::string shown = v.typingText;
+			const int   room = fw - int(30 * s);
+			while (!shown.empty() && c.TextWidth(shown, tf) > room) {
+				std::size_t n = 1;
+				while (n < shown.size() && (uint8_t(shown[n]) & 0xC0) == 0x80) ++n;
+				shown.erase(0, n);
+			}
+			const int tw = c.Text(fx + int(12 * s), fy + int(8 * s), shown, tf, kInk);
+			if (v.caret) c.Fill(fx + int(12 * s) + tw + int(2 * s), fy + int(9 * s), std::max(2, int(2 * s)), int(28 * s), kInk);
+			c.Text(bx + int(20 * s), fy + fh + int(10 * s), c.Fit(v.typingHint, 15.0f * s, bw - int(40 * s)), 15.0f * s, kDim);
 		}
 
 		DrawPrompts(c, g, v.prompts, v.promptsLeft);

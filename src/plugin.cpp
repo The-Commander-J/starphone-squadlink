@@ -14,6 +14,7 @@
 #include "StarPhoneAPI.h"
 #include "core/app.h"
 #include "core/util.h"
+#include "win/input.h"
 #include "win/lang.h"
 
 #include <algorithm>
@@ -209,7 +210,8 @@ namespace
 		if (!tried) {
 			tried = true;
 			if (auto* f = RE::TESForm::LookupByID<RE::TESFaction>(0x00014312)) out.push_back(f);
-			for (const char* edid : { "CurrentCrewFaction", "AvailableCrewFaction", "PotentialCrewFaction", "CurrentFollowerFaction", "PotentialFollowerFaction" })
+			// crew only: the follower factions hold quest followers too (Alden Clarke and his copies)
+			for (const char* edid : { "CurrentCrewFaction", "AvailableCrewFaction", "PotentialCrewFaction" })
 				if (auto* f = RE::TESForm::LookupByEditorID<RE::TESFaction>(edid); f && std::find(out.begin(), out.end(), f) == out.end())
 					out.push_back(f);
 			REX::INFO("crew factions: {}", out.size());
@@ -365,6 +367,34 @@ namespace
 		bool                    m_started = false;
 	};
 
+	// ---- the game's controls while a squad's name is typed: an input enable layer of our own (as StarPhone Notes) ----
+
+	RE::BSInputEnableLayer* g_layer = nullptr;
+	bool                    g_blocked = false;
+	bool                    g_openedForSave = false;
+
+	void BlockGame(bool a_block, bool a_force = false)
+	{
+		if (a_block == g_blocked && !a_force) return;
+		auto* mgr = RE::BSInputEnableManager::GetSingleton();
+		if (!mgr) return;
+		if (!g_layer && !mgr->AllocateNewLayer(&g_layer, "StarPhoneSquadLink")) {
+			REX::WARN("input: could not allocate an input enable layer");
+			return;
+		}
+		using UF = RE::USER_EVENT_FLAG;
+		using OF = RE::OTHER_EVENT_FLAG;
+		const auto user = UF::Walking | UF::Looking | UF::Activation | UF::TabMenuMaybe | UF::Console | UF::POVSwitch | UF::Fighting |
+		                  UF::Sneaking | UF::Menu | UF::WheelZoom | UF::Jumping;
+		const auto other = OF::Journal | OF::Activate | OF::FastTravel | OF::CamSwitch | OF::VATS | OF::Favorites | OF::PipboyLight |
+		                   OF::ZKey | OF::Running | OF::Sprinting | OF::HandScanner | OF::Takeoff | OF::Inventory | OF::GravJump |
+		                   OF::FarTravel;
+		g_layer->EnableUserEvent(user, !a_block, RE::USER_EVENT_SENDER_ID::Script);
+		g_layer->EnableOtherEvent(other, !a_block, RE::USER_EVENT_SENDER_ID::Script);
+		g_blocked = a_block;
+		REX::INFO("input: game controls {}", a_block ? "off (typing)" : "on again");
+	}
+
 	class PhoneHost : public Squad::Host
 	{
 	public:
@@ -442,6 +472,22 @@ namespace
 			g_api->OpenDialog(g_app, a_tag.c_str(), a_title.c_str(), a_text.c_str(), a_b0.empty() ? nullptr : a_b0.c_str(),
 				a_b1.empty() ? nullptr : a_b1.c_str());
 		}
+
+		double Seconds() override
+		{
+			static const auto t0 = std::chrono::steady_clock::now();
+			return 1.0 + std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+		}
+
+		bool Capture(bool a_on) override
+		{
+			BlockGame(a_on);
+			return WinInput::Capture(a_on);
+		}
+
+		std::vector<Squad::Typed> TakeTyped() override { return WinInput::Take(); }
+
+		uint32_t PadButtons() override { return WinInput::PadButtons(); }
 
 		void Keyboard(const std::string& a_tag, const std::string& a_hint, const std::string& a_text, int a_max) override
 		{
@@ -539,10 +585,24 @@ namespace
 			using St = RE::SaveLoadEvent::Status;
 			const auto op = a_event.opType;
 			const bool load = op == Op::kLoadMostRecent || op == Op::kQuickload || op == Op::kLoad || op == Op::kLoadNamedFile;
+			const bool save = op == Op::kAutosave || op == Op::kQuicksave || op == Op::kManualSave || op == Op::kExitSaveToMainMenu ||
+			                  op == Op::kExitSaveToDesktop;
+			if (save) {
+				// a save while typing: the controls on in it (as StarPhone Notes)
+				if (a_event.status == St::kBegin && g_blocked) {
+					BlockGame(false);
+					g_openedForSave = true;
+				} else if (a_event.status != St::kBegin && g_openedForSave) {
+					g_openedForSave = false;
+					if (WinInput::Capturing()) BlockGame(true);
+				}
+			}
 			if (load && a_event.status == St::kBegin) {
 				std::lock_guard lk(g_lock);
 				g_rosterIds.clear();
 				if (g_squad) g_squad->OnGameLoad();
+			} else if (load && a_event.status == St::kLoadSucceeded) {
+				BlockGame(false, true);  // the loaded save may hold our layer with the controls off
 			}
 			return RE::BSEventNotifyControl::kContinue;
 		}
@@ -568,6 +628,7 @@ namespace
 			g_api = nullptr;
 			return;
 		}
+		WinInput::SetLog([](const std::string& a) { REX::INFO("{}", a); });
 
 		StarPhoneAppDesc d{};
 		d.size = sizeof(d);

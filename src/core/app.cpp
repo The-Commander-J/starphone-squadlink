@@ -61,7 +61,7 @@ namespace Squad
 
 	std::string Settings::Save() const
 	{
-		nlohmann::json j = { { "language", language }, { "widget", widget }, { "notifyDown", notifyDown } };
+		nlohmann::json j = { { "language", language }, { "widget", widget }, { "notifyDown", notifyDown }, { "textInput", textInput } };
 		return j.dump();
 	}
 
@@ -73,6 +73,7 @@ namespace Squad
 			language = std::clamp(j.value("language", 0), 0, 2);
 			widget = j.value("widget", true);
 			notifyDown = j.value("notifyDown", true);
+			textInput = std::clamp(j.value("textInput", 0), 0, 2);
 		} catch (...) {
 		}
 	}
@@ -299,6 +300,18 @@ namespace Squad
 			inSquad.insert(l.id);
 		}
 		if (tempLog != m_tempLog) m_host.Log("quest followers: " + (tempLog.empty() ? std::string("none") : tempLog));
+		{
+			// who counts as along and why, in the log when it changes (teammate: the game's own flag)
+			std::string why;
+			for (const auto& l : live)
+				if (l.teammate && !l.name.empty())
+					why += (why.empty() ? "" : "; ") + l.name + " [" + Hex8(l.id) + "] teammate, state " + std::to_string(l.waiting) + (l.crew ? ", crew" : "");
+			for (const auto id : m_holding)
+				if (!inSquad.count(id))
+					if (const auto li = byId.find(id); li != byId.end()) why += (why.empty() ? "" : "; ") + li->second->name + " [" + Hex8(id) + "] held by Squad Link";
+			if (why != m_activeLog) m_host.Log("along: " + (why.empty() ? std::string("nobody") : why));
+			m_activeLog = why;
+		}
 		m_tempLog = tempLog;
 		// members told to hold position stay in the squad (the game may drop their teammate flag while they wait),
 		// until the game says they follow again (or were dismissed some other way)
@@ -320,12 +333,15 @@ namespace Squad
 		// the rest: crew of the home ship and everyone met before (never met: not shown)
 		// (only the phone's ship crew is remembered; ships and outposts are read again every time)
 		for (const auto& c : m_crew) Learn(c.id, c.name);
-		std::set<uint32_t> seenAvail;
+		std::set<uint32_t>    seenAvail;
+		std::set<std::string> names;  // one entry a name: the game keeps copies of some people (Alden Clarke)
+		for (const auto& m : active) names.insert(Lower(m.name));
 		auto addAvail = [&](uint32_t id) {
 			if (inSquad.count(id) || !seenAvail.insert(id).second) return;
 			if (m_temporary.count(id) && !m_recruited.count(id)) return;  // a quest follower who left
 			Member m = make(id);
 			if (m.name.empty() || m.dead) return;
+			if (!names.insert(Lower(m.name)).second) return;
 			avail.push_back(std::move(m));
 		};
 		for (const auto& [id, name] : m_known) addAvail(id);
@@ -609,7 +625,61 @@ namespace Squad
 	void App::Rename(int a_squad)
 	{
 		if (a_squad < 0 || a_squad >= int(m_squads.size())) return;
-		m_host.Keyboard("rename:" + std::to_string(a_squad), T("Name des Trupps", "The squad's name"), m_squads[std::size_t(a_squad)].name, 20);
+		// the controller: the phone's keyboard; the PC keyboard: typed right here (every character, the game's controls
+		// off meanwhile). Automatic: a controller button is still held from the Enter that got here
+		const bool pad = m_settings.textInput == 1 || (m_settings.textInput == 0 && m_host.PadButtons() != 0);
+		if (pad) {
+			m_host.Keyboard("rename:" + std::to_string(a_squad), T("Name des Trupps", "The squad's name"), m_squads[std::size_t(a_squad)].name, 20);
+			return;
+		}
+		m_typing = true;
+		m_typingSquad = a_squad;
+		m_typed = m_squads[std::size_t(a_squad)].name;
+		m_menu = false;
+		if (!m_host.Capture(true)) m_host.Log("typing: the phone's own keys stay on");
+		m_host.TakeTyped();  // keys already on their way belong to what came before
+		m_host.SetTimer("type", 30, true);
+		Redraw();
+	}
+
+	void App::StopTyping(bool a_keep)
+	{
+		if (!m_typing) return;
+		m_typing = false;
+		m_host.SetTimer("type", 0, false);
+		m_host.Capture(false);
+		const std::string name = Trim(m_typed);
+		if (a_keep && !name.empty() && m_typingSquad >= 0 && m_typingSquad < int(m_squads.size())) {
+			m_squads[std::size_t(m_typingSquad)].name = name;
+			SaveCharacter();
+			m_host.Sound("ok");
+		} else m_host.Sound("back");
+		m_typingSquad = -1;
+		Redraw();
+	}
+
+	void App::OnTyped(const Typed& t)
+	{
+		auto codePoints = [](const std::string& a_s) {
+			int n = 0;
+			for (const char ch : a_s) n += (uint8_t(ch) & 0xC0) != 0x80 ? 1 : 0;
+			return n;
+		};
+		switch (t.kind) {
+		case Typed::kChar:
+			for (const char ch : t.text)
+				if (uint8_t(ch) < 0x20) return;  // no control characters
+			if (codePoints(m_typed) + codePoints(t.text) <= 24) m_typed += t.text;
+			break;
+		case Typed::kBackspace:
+			while (!m_typed.empty() && (uint8_t(m_typed.back()) & 0xC0) == 0x80) m_typed.pop_back();
+			if (!m_typed.empty()) m_typed.pop_back();
+			if (t.ctrl) m_typed.clear();
+			break;
+		case Typed::kEnter: StopTyping(true); return;
+		case Typed::kEscape: StopTyping(false); return;
+		default: return;
+		}
 	}
 
 	std::vector<App::Item> App::SquadMenuItems(int a_squad) const
@@ -811,10 +881,11 @@ namespace Squad
 			m_host.Roster(m_roster);
 			Refresh();
 			m_host.SetTimer("tick", 1000, true);
-			m_host.SetTimer("anim", 100, true);  // the heart monitor and running names
+			m_host.SetTimer("anim", 50, true);  // the heart monitor (20 pictures a second) and running names
 			Show();
 			return 0;
 		case kClose:
+			StopTyping(false);
 			m_shown = false;
 			m_menu = false;
 			m_host.SetTimer("tick", 0, false);
@@ -822,7 +893,7 @@ namespace Squad
 			return 0;
 		case kKeyEvent:
 			switch (m_view) {
-			case View::kSquad: return SquadKey(ev.key);
+			case View::kSquad: return m_typing ? 1 : SquadKey(ev.key);  // typing: the PC keyboard goes to the name
 			case View::kSettings: return SettingsKey(ev.key);
 			default: return 0;
 			}
@@ -837,6 +908,12 @@ namespace Squad
 			} else if (ev.target == "anim" && m_shown) {
 				++m_anim;
 				if (m_view == View::kSquad) Redraw();
+			} else if (ev.target == "type" && m_typing) {
+				for (const auto& t : m_host.TakeTyped()) {
+					OnTyped(t);
+					if (!m_typing) break;
+				}
+				if (m_typing && (m_host.PadButtons() & kPadB)) StopTyping(false);
 			} else if (ev.target == "watch" && !m_shown && m_charLoaded) {
 				Refresh();
 			}
@@ -882,6 +959,7 @@ namespace Squad
 	void App::OnGameLoad()
 	{
 		// another save: maybe another character
+		StopTyping(false);
 		m_charLoaded = false;
 		m_members.clear();
 		m_crew.clear();
@@ -1069,7 +1147,7 @@ namespace Squad
 
 	int App::SettingsKey(int a_key)
 	{
-		const int rows = FixRow() ? 4 : 3;
+		const int rows = FixRow() ? 5 : 4;
 		if (m_settingsSel >= rows) m_settingsSel = 0;
 		switch (a_key) {
 		case kUp: m_settingsSel = (m_settingsSel + rows - 1) % rows; m_fixDone = false; break;
@@ -1077,7 +1155,7 @@ namespace Squad
 		case kLeft:
 		case kRight:
 		case kEnter: {
-			if (m_settingsSel == 3) {
+			if (m_settingsSel == 4) {
 				// fix following: the TGAH repair for everyone in the squad
 				if (a_key != kEnter) return 1;
 				const bool any = std::any_of(m_members.begin(), m_members.end(), [](const Member& m) { return m.active; });
@@ -1089,7 +1167,8 @@ namespace Squad
 			}
 			if (m_settingsSel == 0) m_settings.language = m_settings.language == 1 ? 2 : 1;
 			else if (m_settingsSel == 1) m_settings.widget = !m_settings.widget;
-			else m_settings.notifyDown = !m_settings.notifyDown;
+			else if (m_settingsSel == 2) m_settings.notifyDown = !m_settings.notifyDown;
+			else m_settings.textInput = (m_settings.textInput + (a_key == kLeft ? 2 : 1)) % 3;
 			const std::string s = m_settings.Save();
 			m_host.StoreSet(kGlobal, "settings", &s);
 			if (m_settingsSel == 1 && !m_settings.widget) {
@@ -1176,12 +1255,16 @@ namespace Squad
 			s.header = "SquadLink";
 			s.rows = { { T("Sprache", "Language"), m_settings.language == 1 ? "Deutsch" : "English" },
 				{ T("Warnzeile auf dem Startbildschirm", "Warning line on the home screen"), m_settings.widget ? T("An", "On") : T("Aus", "Off") },
-				{ T("Push-Benachrichtigung bei Kampfunfähigkeit", "Push notification when someone is down"), m_settings.notifyDown ? T("An", "On") : T("Aus", "Off") } };
+				{ T("Push-Benachrichtigung bei Kampfunfähigkeit", "Push notification when someone is down"), m_settings.notifyDown ? T("An", "On") : T("Aus", "Off") },
+				{ T("Texteingabe (Trupp-Namen)", "Text input (squad names)"),
+					m_settings.textInput == 1 ? "Controller" : m_settings.textInput == 2 ? T("Tastatur", "Keyboard") : T("Automatisch", "Automatic") } };
 			s.hints = { T("Sprache der App.", "The app's language."),
 				T("Solange jemand im Trupp kritisch oder kampfunfähig ist, zeigt der Startbildschirm des Handys eine Warnzeile, z. B. „Sam Coe kritisch“. Auch wenn Squad Link nicht offen ist.",
 					"While someone in the squad is critical or down, the phone's home screen shows a warning line, e.g. \"Sam Coe critical\". Even when Squad Link is closed."),
 				T("Einmalige Benachrichtigung des Handys, sobald jemand im Trupp kampfunfähig wird.",
 					"A one-time phone notification as soon as someone in the squad goes down."),
+				T("Controller: die Bildschirmtastatur des Handys. Tastatur: direkt tippen, alle Zeichen, das Spiel steht solange still. Automatisch: je nachdem, womit du bestätigst.",
+					"Controller: the phone's on-screen keyboard. Keyboard: type right away, every character, the game holds still meanwhile. Automatic: whichever you confirm with."),
 				T("Die Reparatur aus dem TGAH-Terminal für alle im Trupp: hilft, wenn jemand hängen bleibt oder trotz Befehl nicht mehr folgt.",
 					"The TGAH terminal's repair for everyone in the squad: helps when someone gets stuck or stops following.") };
 			if (FixRow()) {
@@ -1321,7 +1404,7 @@ namespace Squad
 				const std::string state = squadState(m_squadSel, along);
 				d.show = true;
 				d.squad = true;
-				d.phase = m_anim;
+				d.phase = m_anim / 2;
 				d.name = q.name;
 				d.tint = SquadColor(q.color);
 				d.active = along > 0;
@@ -1348,7 +1431,7 @@ namespace Squad
 			} else if (const Member* m = Selected()) {
 				Detail& d = s.detail;
 				d.show = true;
-				d.phase = m_anim;
+				d.phase = m_anim / 2;
 				d.seed = m->id;
 				d.robot = m_config.IsRobot(m->name);
 				d.name = m->name;
@@ -1396,7 +1479,23 @@ namespace Squad
 			else
 				s.prompts = { { kArrowsLR, T("Seite", "Page") }, { kArrowsUD, T("Wählen", "Select") },
 					{ "Enter", m_tab == kTabSquads ? T("Optionen", "Options") : T("Befehle", "Orders") }, { back, T("Zurück", "Back") } };
-			draw = [s = std::move(s), w, h]() { return DrawSquad(s, w, h); };
+			if (m_typing) {
+				s.typing = true;
+				s.typingTitle = T("Name des Trupps", "The squad's name");
+				s.typingText = m_typed;
+				s.caret = (m_anim / 10) % 2 == 0;
+				s.typingHint = T("Tippe auf der Tastatur", "Type on the keyboard");
+				s.prompts = { { "Enter", T("Übernehmen", "Save") }, { "Esc", T("Abbrechen", "Cancel") } };
+			}
+			// the heart monitor moves with the clock, read when the picture is drawn: even steps however late it is
+			Host* host = &m_host;
+			if (m_animStart < 0) m_animStart = m_host.Seconds();
+			const double start = m_animStart;
+			draw = [s = std::move(s), w, h, host, start]() mutable {
+				const double now = host->Seconds();
+				if (now > 0) s.detail.time = float(std::fmod(now - start, 3600.0));
+				return DrawSquad(s, w, h);
+			};
 		}
 
 		// drawn on the worker; a newer scene replaces one that has not started yet

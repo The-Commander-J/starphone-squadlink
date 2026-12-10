@@ -28,6 +28,18 @@ namespace Squad
 	enum KeyCode { kUp = 1, kDown = 2, kLeft = 3, kRight = 4, kEnter = 5, kBack = 6 };
 	enum Scope { kGlobal = 0, kCharacter = 1 };
 
+	// controller buttons (XInput masks)
+	enum PadButton : uint32_t { kPadA = 0x1000, kPadB = 0x2000, kPadX = 0x4000, kPadY = 0x8000 };
+
+	// a key from the PC keyboard while the app has it (typing a squad's name)
+	struct Typed
+	{
+		enum Kind { kChar, kBackspace, kDelete, kLeft, kRight, kUp, kDown, kHome, kEnd, kEnter, kTab, kEscape };
+		Kind        kind = kChar;
+		std::string text;  // kChar: the character(s), UTF-8
+		bool        ctrl = false, shift = false;
+	};
+
 	struct Event
 	{
 		int         type = 0;
@@ -69,6 +81,12 @@ namespace Squad
 		virtual void        Log(const std::string& a_text) = 0;
 		virtual void        CanvasSize(int& a_w, int& a_h) = 0;
 		virtual std::string DataDir() = 0;  // UTF-8: the folder with StarPhoneSquadLink.ini and avatars\ (Data\SFSE\Plugins)
+		virtual double      Seconds() { return 0; }  // a steady clock (the heart monitor moves with real time)
+
+		// typing on the PC keyboard: on = the keyboard goes to the app (TakeTyped) and the game's controls are off
+		virtual bool               Capture(bool) { return false; }
+		virtual std::vector<Typed> TakeTyped() { return {}; }
+		virtual uint32_t           PadButtons() { return 0; }  // controller buttons held now (PadButton), 0 without one
 	};
 
 	struct Settings
@@ -76,6 +94,7 @@ namespace Squad
 		int  language = 0;  // 0 automatic, 1 German, 2 English
 		bool widget = true;      // a line on the home screen when someone is critical or down
 		bool notifyDown = true;  // a message when someone goes down
+		int  textInput = 0;      // naming squads: 0 automatic (controller: the phone's keyboard, else the PC keyboard), 1 controller, 2 keyboard
 
 		std::string Save() const;
 		void        Load(const std::string& a_text);
@@ -125,6 +144,7 @@ namespace Squad
 		int                        FocusButton() const { return m_button; }
 		uint32_t                   SelectedId() const { return m_selId; }
 		bool                       MenuOpen() const { return m_menu; }
+		bool                       Typing() const { return m_typing; }
 		const std::set<uint32_t>&  Holding() const { return m_holding; }
 		uint32_t                   MainId() const { return m_main; }
 		const std::string&         Widget() const { return m_widget; }
@@ -176,6 +196,8 @@ namespace Squad
 		void              Assign(uint32_t a_id, int a_squad);
 		int               NewSquad();  // -1: no room
 		void              Rename(int a_squad);
+		void              StopTyping(bool a_keep);
+		void              OnTyped(const Typed& a_t);
 		void              RunSquadItem(const Item& a_item, int a_squad);
 		void              RunGroup(Cmd a_cmd, const std::vector<uint32_t>& a_ids);  // the member command for each
 		int               MenuKey(int a_key);
@@ -211,7 +233,7 @@ namespace Squad
 		std::vector<SavedSquad>         m_squads;
 		std::set<uint32_t>              m_recruited;  // seen as crew or companion (factions, outposts, ship crew not following)
 		std::set<uint32_t>              m_temporary;  // seen following as a quest follower (kept out of the available list)
-		std::string                     m_tempLog;
+		std::string                     m_tempLog, m_activeLog;
 
 		std::vector<CrewInfo> m_crew, m_roster;
 		std::vector<Member>   m_members;  // active first
@@ -231,6 +253,10 @@ namespace Squad
 		uint32_t m_pending = 0;  // the member a dialog asks about
 		int      m_settingsSel = 0;
 		bool     m_fixDone = false;  // the squad's following was just fixed (settings)
+		bool     m_typing = false;   // a squad's name on the PC keyboard
+		int      m_typingSquad = -1;
+		std::string m_typed;
+		double   m_animStart = -1;
 
 		std::map<std::string, Image> m_avatars;  // by name (empty: none found)
 

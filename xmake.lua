@@ -21,7 +21,8 @@ target("StarPhoneSquadLink")
         author = "The-Commander-J",
         description = "Squad status and commands for StarPhone Pro Max"
     })
-    add_files("src/plugin.cpp", "src/win/lang.cpp", core_files)
+    add_files("src/plugin.cpp", "src/win/lang.cpp", "src/win/input.cpp", core_files)
+    add_syslinks("user32")
     add_includedirs("src", "include")
     add_packages("stb", "nlohmann_json")
     add_cxflags("/utf-8")
