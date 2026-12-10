@@ -258,6 +258,8 @@ namespace Squad
 				m.health = l.health;
 				m.distance = l.distance;
 				m.cond = ConditionOf(l.health, l.down, l.dead);
+				m.unique = l.unique;
+				m.base = l.base;
 			}
 			if (ci != crewById.end()) {
 				if (m.name.empty()) m.name = ci->second->name;
@@ -334,24 +336,57 @@ namespace Squad
 		// (only the phone's ship crew is remembered; ships and outposts are read again every time)
 		for (const auto& c : m_crew) Learn(c.id, c.name);
 		std::set<uint32_t>    seenAvail;
-		// one entry a name for named people: the game keeps copies of some (Alden Clarke); hired crew can share a
-		// name (generic specialists), so the crew roster is never folded together
-		std::set<uint32_t> roster;
-		for (const auto& r : m_roster) roster.insert(r.id);
-		auto unique = [&](const Member& m) { return m.group == Group::kConstellation || !roster.count(m.id); };
-		std::set<std::string> names;
-		for (const auto& m : active)
-			if (unique(m)) names.insert(Lower(m.name));
 		auto addAvail = [&](uint32_t id) {
 			if (inSquad.count(id) || !seenAvail.insert(id).second) return;
 			if (m_temporary.count(id) && !m_recruited.count(id)) return;  // a quest follower who left
 			Member m = make(id);
 			if (m.name.empty() || m.dead) return;
-			if (unique(m) && !names.insert(Lower(m.name)).second) return;
 			avail.push_back(std::move(m));
 		};
 		for (const auto& [id, name] : m_known) addAvail(id);
 		for (const auto& r : m_roster) addAvail(r.id);
+		// one entry a name for named people: the game keeps copies of some (Alden Clarke: one at an outpost, one
+		// nowhere); generic crew share names (Ballistic Weapons Specialist) and stay apart. Not on the crew roster
+		// counts as named too (only met people, from the phone's crew list). The copy with a place is kept.
+		{
+			std::set<uint32_t> roster;
+			for (const auto& r : m_roster) roster.insert(r.id);
+			auto named = [&](const Member& m) { return m.unique || m.group == Group::kConstellation || !roster.count(m.id); };
+			std::set<std::string> along;
+			for (const auto& m : active)
+				if (named(m)) along.insert(Lower(m.name));
+			std::map<std::string, size_t> first;
+			std::vector<Member>           kept;
+			std::string                   dupLog;
+			auto note = [&](const Member& m, const char* what) {
+				char buf[32];
+				std::snprintf(buf, sizeof(buf), " [%08X base %08X] ", m.id, m.base);
+				dupLog += (dupLog.empty() ? "" : "; ") + m.name + buf + (m.where.empty() ? "nowhere" : m.where) + " " + what;
+			};
+			for (auto& m : avail) {
+				if (!named(m)) {
+					kept.push_back(std::move(m));
+					continue;
+				}
+				const std::string low = Lower(m.name);
+				if (along.count(low)) {
+					note(m, "hidden (active)");
+					continue;
+				}
+				const auto f = first.find(low);
+				if (f == first.end()) {
+					first[low] = kept.size();
+					kept.push_back(std::move(m));
+				} else if (kept[f->second].where.empty() && !m.where.empty()) {
+					note(kept[f->second], "hidden");
+					kept[f->second] = std::move(m);
+				} else
+					note(m, "hidden");
+			}
+			avail = std::move(kept);
+			if (dupLog != m_dupLog) m_host.Log("same name: " + (dupLog.empty() ? std::string("none") : dupLog));
+			m_dupLog = dupLog;
+		}
 		const uint32_t main = m_main;
 		std::stable_sort(active.begin(), active.end(), [main](const Member& a, const Member& b) {
 			if ((a.id == main) != (b.id == main)) return a.id == main;

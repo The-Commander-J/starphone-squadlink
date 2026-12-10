@@ -433,10 +433,18 @@ namespace
 			host.Add(0x9002, "Ballistic Weapons Specialist", false, 1.0f);
 			host.roster.push_back({ 0x9001, "Ballistic Weapons Specialist", "Frontier", false, -1 });
 			host.roster.push_back({ 0x9002, "Ballistic Weapons Specialist", "Frontier", false, -1 });
+			host.Add(0x9004, "Alden Clarke", false, 1.0f);  // copies of a named person: one at an outpost, one nowhere
+			host.Add(0x9005, "Alden Clarke", false, 1.0f);
+			host.world[0x9004].unique = host.world[0x9005].unique = true;
+			host.roster.push_back({ 0x9005, "Alden Clarke", "", false, -1 });
+			host.roster.push_back({ 0x9004, "Alden Clarke", "Außenposten Jemison", false, -1 });
 			for (int i = 0; i < 10; ++i) Tick(app);  // the roster is read every 10 s
 			int specialists = 0;
 			for (const auto& m : app.Members()) specialists += m.name == "Ballistic Weapons Specialist";
 			CHECK(specialists == 2);
+			int aldens = 0;
+			for (const auto& m : app.Members()) aldens += m.name == "Alden Clarke";
+			CHECK(aldens == 1 && Find(app, "Alden Clarke")->id == 0x9004);
 			host.roster = roster;
 		}
 

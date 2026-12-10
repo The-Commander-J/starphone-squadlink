@@ -28,6 +28,8 @@ namespace Squad
 		float       distance = -1;  // metres, -1 not near
 		int         waiting = -1;   // the game's follower state: 1 waiting, 0 following, -1 unknown
 		bool        crew = false;   // in one of the game's crew factions (hired crew, recruited companions)
+		bool        unique = false; // a named person (the base actor's unique flag), not generic crew
+		uint32_t    base = 0;       // the base actor (for the log)
 	};
 
 	// a member of the home ship's crew or a following companion, from the phone (Fetch "crew")

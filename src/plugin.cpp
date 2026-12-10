@@ -113,6 +113,10 @@ namespace
 		}
 		if (a_locked) l.locked = a_actor->GetActorValue(*a_locked) > 0;
 		for (auto* f : CrewFactions()) l.crew = l.crew || a_actor->IsInFaction(f);
+		if (const auto* npc = a_actor->GetNPC()) {
+			l.unique = npc->IsUnique();
+			l.base = npc->GetFormID();
+		}
 		if (const auto& fs = Followers(); fs.ok) {
 			const float v = a_actor->GetActorValue(*fs.av);
 			l.waiting = v == fs.wait ? 1 : v == fs.follow ? 0 : -1;
