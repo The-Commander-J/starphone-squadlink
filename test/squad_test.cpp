@@ -438,6 +438,14 @@ namespace
 			host.world[0x9004].unique = host.world[0x9005].unique = true;
 			host.roster.push_back({ 0x9005, "Alden Clarke", "", false, -1 });
 			host.roster.push_back({ 0x9004, "Alden Clarke", "Außenposten Jemison", false, -1 });
+			host.Add(0x9006, "Outpost Robot", false, 1.0f);  // not in TGAH's list (no crew keyword): not offered
+			host.world[0x9006].listed = 0;
+			host.roster.push_back({ 0x9006, "Outpost Robot", "Außenposten Jemison", false, -1 });
+			host.Add(0x9007, "Stale Flag", true, 1.0f);  // the teammate flag far away, no active follower: not along
+			host.world[0x9007].follower = 0;
+			host.Add(0x9008, "Real Follower", false, 1.0f);  // an active follower (TGAH's check) without the teammate flag
+			host.world[0x9008].follower = 1;
+			host.roster.push_back({ 0x9008, "Real Follower", "", false, -1 });
 			for (int i = 0; i < 10; ++i) Tick(app);  // the roster is read every 10 s
 			int specialists = 0;
 			for (const auto& m : app.Members()) specialists += m.name == "Ballistic Weapons Specialist";
@@ -445,6 +453,11 @@ namespace
 			int aldens = 0;
 			for (const auto& m : app.Members()) aldens += m.name == "Alden Clarke";
 			CHECK(aldens == 1 && Find(app, "Alden Clarke")->id == 0x9004);
+			CHECK(!Find(app, "Outpost Robot"));
+			CHECK(!Find(app, "Stale Flag") || !Find(app, "Stale Flag")->active);
+			CHECK(Find(app, "Real Follower") && Find(app, "Real Follower")->active && !Find(app, "Real Follower")->temporary);
+			host.world.erase(0x9007);
+			host.world.erase(0x9008);
 			host.roster = roster;
 		}
 

@@ -260,6 +260,7 @@ namespace Squad
 				m.cond = ConditionOf(l.health, l.down, l.dead);
 				m.unique = l.unique;
 				m.base = l.base;
+				m.listed = l.listed;
 			}
 			if (ci != crewById.end()) {
 				if (m.name.empty()) m.name = ci->second->name;
@@ -276,15 +277,18 @@ namespace Squad
 		// who is a real companion or crew member: the game's crew factions, outposts, the ship's crew while not following
 		// (the phone's crew list has the followers too), and everyone Squad Link activated; the rest following are quest
 		// followers (The Gang's All Here 4.x leaves them out of Dismiss All the same way)
+		// along, as the TGAH terminal sees it: an active follower (FOL_ActiveFollower, also while waiting); the game's
+		// teammate flag alone (quest followers) only while near, so a stale flag on someone far away does not count
+		auto along = [](const Squad::Live& l) { return l.follower == 1 || (l.teammate && (l.follower < 0 || l.loaded)); };
 		{
 			const std::size_t before = m_recruited.size(), tempBefore = m_temporary.size();
 			for (const auto& l : live)
-				if (l.crew) m_recruited.insert(l.id);
+				if (l.crew || l.follower == 1) m_recruited.insert(l.id);
 			for (const auto& r : m_roster) m_recruited.insert(r.id);
 			for (const auto& c : m_crew)
 				if (const auto li = byId.find(c.id); li != byId.end() && !li->second->teammate) m_recruited.insert(c.id);
 			for (const auto& l : live)
-				if (l.teammate && !l.name.empty() && !m_config.IsConstellation(l.name) && !m_recruited.count(l.id)) m_temporary.insert(l.id);
+				if (along(l) && !l.name.empty() && !m_config.IsConstellation(l.name) && !m_recruited.count(l.id)) m_temporary.insert(l.id);
 			if (m_recruited.size() != before || m_temporary.size() != tempBefore) SaveCharacter();
 		}
 		auto temporary = [&](uint32_t a_id, const std::string& a_name) { return !m_config.IsConstellation(a_name) && !m_recruited.count(a_id); };
@@ -292,7 +296,7 @@ namespace Squad
 		std::set<uint32_t> inSquad;
 		std::string        tempLog;
 		for (const auto& l : live) {
-			if (!l.teammate || l.name.empty()) continue;
+			if (!along(l) || l.name.empty()) continue;
 			Member m = make(l.id);
 			m.active = true;
 			m.temporary = temporary(l.id, l.name);
@@ -306,8 +310,10 @@ namespace Squad
 			// who counts as along and why, in the log when it changes (teammate: the game's own flag)
 			std::string why;
 			for (const auto& l : live)
-				if (l.teammate && !l.name.empty())
-					why += (why.empty() ? "" : "; ") + l.name + " [" + Hex8(l.id) + "] teammate, state " + std::to_string(l.waiting) + (l.crew ? ", crew" : "");
+				if ((l.teammate || l.follower == 1) && !l.name.empty())
+					why += (why.empty() ? "" : "; ") + l.name + " [" + Hex8(l.id) + "]" + (l.teammate ? " teammate" : "") +
+					       (l.follower == 1 ? " follower" : l.follower == 0 ? " not follower" : "") + (l.loaded ? " near" : " far") +
+					       (along(l) ? "" : " (not counted)") + ", state " + std::to_string(l.waiting) + (l.crew ? ", crew" : "");
 			for (const auto id : m_holding)
 				if (!inSquad.count(id))
 					if (const auto li = byId.find(id); li != byId.end()) why += (why.empty() ? "" : "; ") + li->second->name + " [" + Hex8(id) + "] held by Squad Link";
@@ -320,7 +326,8 @@ namespace Squad
 		bool pruned = false;
 		for (auto it = m_holding.begin(); it != m_holding.end();) {
 			const auto li = byId.find(*it);
-			if (li != byId.end() && li->second->waiting == 0 && !li->second->teammate) it = m_holding.erase(it), pruned = true;
+			// dismissed: following again, or no longer an active follower at all (TGAH's check)
+			if (li != byId.end() && !li->second->teammate && (li->second->waiting == 0 || li->second->follower == 0)) it = m_holding.erase(it), pruned = true;
 			else ++it;
 		}
 		if (pruned) SaveCharacter();
@@ -336,11 +343,17 @@ namespace Squad
 		// (only the phone's ship crew is remembered; ships and outposts are read again every time)
 		for (const auto& c : m_crew) Learn(c.id, c.name);
 		std::set<uint32_t>    seenAvail;
+		std::string unlisted;
 		auto addAvail = [&](uint32_t id) {
 			if (inSquad.count(id) || !seenAvail.insert(id).second) return;
 			if (m_temporary.count(id) && !m_recruited.count(id)) return;  // a quest follower who left
 			Member m = make(id);
 			if (m.name.empty() || m.dead) return;
+			// TGAH lists only companions and elite or generic crew (no outpost robots, no stray copies)
+			if (m.listed == 0 && m.group != Group::kConstellation) {
+				unlisted += (unlisted.empty() ? "" : "; ") + m.name + " [" + Hex8(m.id) + "]";
+				return;
+			}
 			avail.push_back(std::move(m));
 		};
 		for (const auto& [id, name] : m_known) addAvail(id);
@@ -386,6 +399,8 @@ namespace Squad
 			avail = std::move(kept);
 			if (dupLog != m_dupLog) m_host.Log("same name: " + (dupLog.empty() ? std::string("none") : dupLog));
 			m_dupLog = dupLog;
+			if (unlisted != m_unlistedLog) m_host.Log("not in TGAH's list: " + (unlisted.empty() ? std::string("none") : unlisted));
+			m_unlistedLog = unlisted;
 		}
 		const uint32_t main = m_main;
 		std::stable_sort(active.begin(), active.end(), [main](const Member& a, const Member& b) {

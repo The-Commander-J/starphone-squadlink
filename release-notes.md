@@ -2,6 +2,7 @@ StarPhone Squad Link: dein Trupp auf dem StarPhone Pro Max.
 
 - Seiten Aktiv / Trupps / Verfügbar, Zustand NOMINAL / CAUTION / CRITICAL / DOWN statt Lebenspunkten
 - Quest-Begleiter werden erkannt und weder entlassen noch Trupps zugeordnet
+- Aktiv und Verfügbar nach denselben Prüfungen wie das TGAH-Terminal (aktiver Begleiter, Begleiter / Elite- / Standard-Crew); Kopien benannter Personen nur einmal
 - Trupps: Mitglieder zu Alpha, Bravo, ... zusammenstellen, benennen, speichern, mehrere gleichzeitig aktiv, eigene Befehle pro Trupp
 - Herzmonitor neben dem Avatar, der sich nach Zustand und Kampf richtet
 - Kampfstatus für jeden Follower und für dich (STAND-BY / IM KAMPF)

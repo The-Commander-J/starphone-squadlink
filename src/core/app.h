@@ -111,6 +111,7 @@ namespace Squad
 		bool        temporary = false;  // a quest follower (not a companion or crew): never dismissed, in no squad
 		bool        unique = false;     // a named person (generic crew can share a name)
 		uint32_t    base = 0;
+		int         listed = -1;  // in TGAH's crew list when recruited (see Squad::Live), -1 unknown
 		float       health = -1, distance = -1;
 		Condition   cond = Condition::kUnknown;
 	};
@@ -235,7 +236,7 @@ namespace Squad
 		std::vector<SavedSquad>         m_squads;
 		std::set<uint32_t>              m_recruited;  // seen as crew or companion (factions, outposts, ship crew not following)
 		std::set<uint32_t>              m_temporary;  // seen following as a quest follower (kept out of the available list)
-		std::string                     m_tempLog, m_activeLog, m_dupLog;
+		std::string                     m_tempLog, m_activeLog, m_dupLog, m_unlistedLog;
 
 		std::vector<CrewInfo> m_crew, m_roster;
 		std::vector<Member>   m_members;  // active first

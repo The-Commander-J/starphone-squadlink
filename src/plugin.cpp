@@ -117,6 +117,20 @@ namespace
 			l.unique = npc->IsUnique();
 			l.base = npc->GetFormID();
 		}
+		// the same checks as the TGAH terminal (TerminalSystemQuestScript: IsActiveFollower, IsCompanion, FillCrewAliases)
+		{
+			static RE::ActorValueInfo* active = RE::TESForm::LookupByEditorID<RE::ActorValueInfo>("FOL_ActiveFollower");
+			static RE::ActorValueInfo* companion = RE::TESForm::LookupByEditorID<RE::ActorValueInfo>("COM_AvailableCompanion");
+			static RE::BGSKeyword*     elite = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("Crew_CrewTypeElite");
+			static RE::BGSKeyword*     generic = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("Crew_CrewTypeGeneric");
+			static const bool logged = (REX::INFO("tgah checks: FOL_ActiveFollower {}, COM_AvailableCompanion {}, crew keywords {}", active != nullptr,
+											companion != nullptr, elite && generic),
+				true);
+			(void)logged;
+			if (active) l.follower = a_actor->GetActorValue(*active) == 1.0f ? 1 : 0;
+			if (companion && elite && generic)
+				l.listed = a_actor->GetActorValue(*companion) == 1.0f || a_actor->HasKeyword(elite) || a_actor->HasKeyword(generic) ? 1 : 0;
+		}
 		if (const auto& fs = Followers(); fs.ok) {
 			const float v = a_actor->GetActorValue(*fs.av);
 			l.waiting = v == fs.wait ? 1 : v == fs.follow ? 0 : -1;
@@ -145,7 +159,8 @@ namespace
 				const auto ptr = h.get();
 				RE::Actor* a = ptr.get();
 				if (!a || a == player || a->IsDeleted()) continue;
-				const bool teammate = a->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
+				static RE::ActorValueInfo* active = RE::TESForm::LookupByEditorID<RE::ActorValueInfo>("FOL_ActiveFollower");
+				const bool teammate = a->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate) || (active && a->GetActorValue(*active) == 1.0f);
 				if (!teammate && !std::binary_search(a_ids.begin(), a_ids.end(), a->GetFormID())) continue;
 				a_out.push_back(Read(a, player, true, health, locked));
 				seen.insert(a->GetFormID());

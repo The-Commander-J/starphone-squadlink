@@ -30,6 +30,9 @@ namespace Squad
 		bool        crew = false;   // in one of the game's crew factions (hired crew, recruited companions)
 		bool        unique = false; // a named person (the base actor's unique flag), not generic crew
 		uint32_t    base = 0;       // the base actor (for the log)
+		int         follower = -1;  // FOL_ActiveFollower, as TGAH reads it: 1 an active follower (also while waiting), -1 unknown
+		int         listed = -1;    // in TGAH's crew list if recruited: a companion (COM_AvailableCompanion) or elite / generic
+		                            // crew (keywords Crew_CrewTypeElite / Crew_CrewTypeGeneric); 0 not (outpost robots, copies)
 	};
 
 	// a member of the home ship's crew or a following companion, from the phone (Fetch "crew")
