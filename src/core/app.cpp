@@ -334,14 +334,20 @@ namespace Squad
 		// (only the phone's ship crew is remembered; ships and outposts are read again every time)
 		for (const auto& c : m_crew) Learn(c.id, c.name);
 		std::set<uint32_t>    seenAvail;
-		std::set<std::string> names;  // one entry a name: the game keeps copies of some people (Alden Clarke)
-		for (const auto& m : active) names.insert(Lower(m.name));
+		// one entry a name for named people: the game keeps copies of some (Alden Clarke); hired crew can share a
+		// name (generic specialists), so the crew roster is never folded together
+		std::set<uint32_t> roster;
+		for (const auto& r : m_roster) roster.insert(r.id);
+		auto unique = [&](const Member& m) { return m.group == Group::kConstellation || !roster.count(m.id); };
+		std::set<std::string> names;
+		for (const auto& m : active)
+			if (unique(m)) names.insert(Lower(m.name));
 		auto addAvail = [&](uint32_t id) {
 			if (inSquad.count(id) || !seenAvail.insert(id).second) return;
 			if (m_temporary.count(id) && !m_recruited.count(id)) return;  // a quest follower who left
 			Member m = make(id);
 			if (m.name.empty() || m.dead) return;
-			if (!names.insert(Lower(m.name)).second) return;
+			if (unique(m) && !names.insert(Lower(m.name)).second) return;
 			avail.push_back(std::move(m));
 		};
 		for (const auto& [id, name] : m_known) addAvail(id);

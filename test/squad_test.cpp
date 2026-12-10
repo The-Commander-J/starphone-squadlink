@@ -426,6 +426,20 @@ namespace
 		Tick(app);
 		CHECK(!Find(app, "Alden Clarke"));  // not offered as available
 
+		// hired crew may share a name (generic specialists): both listed; not folded like copies of named people
+		{
+			const auto roster = host.roster;
+			host.Add(0x9001, "Ballistic Weapons Specialist", false, 1.0f);
+			host.Add(0x9002, "Ballistic Weapons Specialist", false, 1.0f);
+			host.roster.push_back({ 0x9001, "Ballistic Weapons Specialist", "Frontier", false, -1 });
+			host.roster.push_back({ 0x9002, "Ballistic Weapons Specialist", "Frontier", false, -1 });
+			for (int i = 0; i < 10; ++i) Tick(app);  // the roster is read every 10 s
+			int specialists = 0;
+			for (const auto& m : app.Members()) specialists += m.name == "Ballistic Weapons Specialist";
+			CHECK(specialists == 2);
+			host.roster = roster;
+		}
+
 		// a dismiss command from the ini: the menu shows it, and it asks first
 		{
 			const std::string ini = Config::DefaultText() + "\n[commands]\ndismiss = cqf TGAH \"Dismiss\" {id}\n";
