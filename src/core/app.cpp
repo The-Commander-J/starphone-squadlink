@@ -1128,8 +1128,7 @@ namespace Squad
 			case kLeft: m_button = std::max(0, m_button - 1); break;
 			case kRight: m_button = std::min(last, m_button + 1); break;
 			case kDown:
-				if (pick.empty()) return 1;
-				m_button = -1;
+				m_button = -1;  // to the list, even an empty one: left / right there switch the pages
 				break;
 			case kUp: return 1;
 			case kEnter: {

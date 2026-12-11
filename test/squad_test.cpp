@@ -208,6 +208,29 @@ namespace
 		stbi_write_png(Utf8(folder / "sarah.png").c_str(), w, h, 4, px.data(), w * 4);
 	}
 
+	// nobody along (in space, everyone dismissed): down from the commands still reaches the pages
+	void TestEmpty()
+	{
+		FakeHost host;
+		host.dir = Utf8(g_scratch / "data_empty");
+		std::filesystem::remove_all(host.dir);
+		std::filesystem::create_directories(host.dir);
+		App app(host);
+		app.Start();
+		host.Add(0x6003, "Rafael Aguerro", false, 1.0f);
+		host.roster = { { 0x6003, "Rafael Aguerro", "Außenposten Jemison", false, -1 } };
+		Open(app);
+		CHECK(app.Tab() == 0);
+		Key(app, kUp);  // up to the commands
+		Key(app, kRight);
+		Key(app, kDown);  // back to the (empty) list
+		Key(app, kRight);  // the next page
+		CHECK(app.Tab() == 1);
+		Key(app, kRight);
+		CHECK(app.Tab() == 2 && app.SelectedId() == 0x6003);  // Verfügbar: Rafael, ready to activate
+		app.OnEvent({ kClose, "", 0, 0, "" });
+	}
+
 	void TestApp()
 	{
 		FakeHost host;
@@ -585,6 +608,7 @@ int main(int argc, char** argv)
 	if (argc > 2) SetFontSearch({ argv[2] });
 	TestConfig();
 	TestApp();
+	TestEmpty();
 	std::printf("%d of %d checks failed\n", g_failed, g_checks);
 	return g_failed ? 1 : 0;
 }
