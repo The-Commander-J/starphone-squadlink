@@ -238,6 +238,23 @@ namespace Squad
 
 		std::map<uint32_t, const Squad::Live*> byId;
 		for (const auto& l : live) byId[l.id] = &l;
+		{
+			// people remembered whom the game no longer has (temporary references that are gone, like copies of
+			// Alden Clarke or crew for hire met once): forgotten, unless the phone or the roster still lists them
+			std::string gone;
+			for (auto it = m_known.begin(); it != m_known.end();) {
+				const uint32_t id = it->first;
+				if (!byId.count(id) && std::none_of(crew.begin(), crew.end(), [&](const CrewInfo& c) { return c.id == id; })) {
+					gone += (gone.empty() ? "" : "; ") + it->second + " [" + Hex8(id) + "]";
+					it = m_known.erase(it);
+				} else
+					++it;
+			}
+			if (!gone.empty()) {
+				m_host.Log("forgotten (no longer in the game): " + gone);
+				SaveCharacter();
+			}
+		}
 		std::map<uint32_t, const CrewInfo*> crewById;
 		for (const auto& c : crew) crewById[c.id] = &c;
 

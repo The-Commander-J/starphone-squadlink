@@ -446,7 +446,12 @@ namespace
 			host.Add(0x9008, "Real Follower", false, 1.0f);  // an active follower (TGAH's check) without the teammate flag
 			host.world[0x9008].follower = 1;
 			host.roster.push_back({ 0x9008, "Real Follower", "", false, -1 });
+			// someone the phone listed once whom the game no longer has: forgotten once the phone drops them
+			Crew(app, R"([{"id":"00009009","name":"Ghost","where":"Frontier","dead":false}])");
+			CHECK(Find(app, "Ghost"));
+			Crew(app, R"([{"id":"00007001","name":"Vasco","where":"Frontier","dead":false},{"id":"00007004","name":"Heller","where":"Outpost Jemison II","dead":false}])");
 			for (int i = 0; i < 10; ++i) Tick(app);  // the roster is read every 10 s
+			CHECK(!Find(app, "Ghost"));
 			int specialists = 0;
 			for (const auto& m : app.Members()) specialists += m.name == "Ballistic Weapons Specialist";
 			CHECK(specialists == 2);
