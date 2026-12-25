@@ -613,7 +613,11 @@ namespace Squad
 		std::vector<Item> v;
 		// only the commands set up in the ini
 		for (const Cmd c : { Cmd::kFollow, Cmd::kHold, Cmd::kRally, Cmd::kAffinity, Cmd::kDismiss })
-			if (m_config.HasSquad(c)) v.push_back({ c, CmdLabel(c, true), true, c == Cmd::kDismiss });
+			if (m_config.HasSquad(c)) {
+				const Glyph g = c == Cmd::kFollow ? Glyph::kFollow : c == Cmd::kHold ? Glyph::kHold : c == Cmd::kRally ? Glyph::kSummon :
+				                c == Cmd::kDismiss ? Glyph::kMinus : Glyph::kNone;
+				v.push_back({ c, CmdLabel(c, true), true, c == Cmd::kDismiss, false, kActCmd, g });
+			}
 		return v;
 	}
 
@@ -1370,7 +1374,7 @@ namespace Squad
 			s.idleLabel = "STAND-BY";
 			s.settingsLabel = T("Einstellungen", "Settings");  // a gear icon when the icon font has one
 			s.squadLabel = T("ALLE AKTIVEN", "ALL ACTIVE");
-			for (const auto& it : SquadItems()) s.buttons.push_back({ it.label, it.enabled && active > 0, it.danger });
+			for (const auto& it : SquadItems()) s.buttons.push_back({ it.label, it.enabled && active > 0, it.danger, false, it.glyph });
 			s.button = m_button;
 			s.settingsSel = m_button >= 0 && m_button == int(SquadItems().size());
 			s.tabs = { T("Aktiv", "Active") + std::string(" (") + std::to_string(active) + ")", T("Trupps", "Squads"), T("Verfügbar", "Available") };

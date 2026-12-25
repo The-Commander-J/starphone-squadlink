@@ -535,10 +535,25 @@ namespace Squad
 				c.Frame(x, y, w, h, 1, kButtonLine);
 			}
 			const Rgb ink = !b.enabled ? Rgb{ 92, 100, 112 } : b.danger ? kWarn : b.good ? kGreenInk : kInk;
-			c.TextCentered(x + w / 2, y + (h - int(f * 1.2f)) / 2, c.Fit(b.label, f, w - int(f)), f, ink);
+			if (b.glyph == Glyph::kNone || b.label.empty()) {
+				c.TextCentered(x + w / 2, y + (h - int(f * 1.2f)) / 2, c.Fit(b.label, f, w - int(f)), f, ink);
+				return;
+			}
+			// icon and label centred together (the icon alone when the label does not fit)
+			const int   gs = int(f * 1.15f), gap = int(f * 0.4f);
+			std::string label = c.Fit(b.label, f, w - int(f) - gs - gap);
+			if (w - int(f) < gs + gap + int(f * 2)) label.clear();
+			const int tw = label.empty() ? 0 : c.TextWidth(label, f), total = gs + (label.empty() ? 0 : gap + tw);
+			const int gx = x + (w - total) / 2;
+			DrawGlyph(c, b.glyph, gx, y + (h - gs) / 2, gs, ink);
+			if (!label.empty()) c.Text(gx + gs + gap, y + (h - int(f * 1.2f)) / 2, label, f, ink);
 		}
 
-		int ButtonWidth(Canvas& c, const Button& b, float f) { return c.TextWidth(b.label, f) + int(f * 2.1f); }
+		int ButtonWidth(Canvas& c, const Button& b, float f)
+		{
+			const int glyph = b.glyph != Glyph::kNone ? int(f * 1.15f) + int(f * 0.4f) : 0;
+			return c.TextWidth(b.label, f) + glyph + int(f * 2.1f);
+		}
 	}
 
 	void AvatarSize(int a_w, int a_h, int& a_aw, int& a_ah)
