@@ -1223,7 +1223,7 @@ namespace Squad
 
 	int App::SettingsKey(int a_key)
 	{
-		const int rows = FixRow() ? 5 : 4;
+		const int probeRow = FixRow() ? 5 : 4, rows = probeRow + 1;
 		if (m_settingsSel >= rows) m_settingsSel = 0;
 		switch (a_key) {
 		case kUp: m_settingsSel = (m_settingsSel + rows - 1) % rows; m_fixDone = false; break;
@@ -1231,6 +1231,16 @@ namespace Squad
 		case kLeft:
 		case kRight:
 		case kEnter: {
+			if (m_settingsSel == probeRow) {
+				// test for the tactical map: record the surroundings (reads only)
+				if (a_key != kEnter) return 1;
+				const std::string r = m_host.Probe();
+				m_probeResult = r.empty() ? T("Fehlgeschlagen (siehe Log)", "Failed (see the log)") : r.substr(0, r.find(' ')) + T(" Objekte gespeichert", " objects saved");
+				m_host.Log("probe: " + (r.empty() ? std::string("failed") : r));
+				m_host.Sound("ok");
+				Redraw();
+				return 1;
+			}
 			if (m_settingsSel == 4) {
 				// fix following: the TGAH repair for everyone in the squad
 				if (a_key != kEnter) return 1;
@@ -1349,11 +1359,16 @@ namespace Squad
 				s.rows.push_back({ T("Folgen reparieren (ganzer Trupp)", "Fix following (whole squad)"),
 					!any ? T("Niemand im Trupp", "Nobody in the squad") : m_fixDone ? T("Erledigt", "Done") : T("Ausführen", "Run") });
 			}
+			s.hints.resize(s.rows.size());
+			s.hints.push_back(T("Nur für den Kartentest: schreibt alle Objekte in deiner Nähe mit Position und Größe in eine Datei unter Data\\SFSE\\Plugins\\StarPhoneSquadLink\\probe. Ändert nichts im Spiel.",
+				"For the map test only: writes every object near you with position and size to a file under Data\\SFSE\\Plugins\\StarPhoneSquadLink\\probe. Changes nothing in the game."));
+			if (s.actionRow < 0) s.actionRow = int(s.rows.size());  // (the draw marks one action row; the probe row gets Enter too)
+			s.rows.push_back({ T("Umgebung aufzeichnen (Test)", "Record surroundings (test)"), m_probeResult.empty() ? T("Ausführen", "Run") : m_probeResult });
 			s.sel = m_settingsSel;
 			s.note = T("Befehle von „The Gang's All Here“: Data\\SFSE\\Plugins\\StarPhoneSquadLink.ini", "Commands of The Gang's All Here: Data\\SFSE\\Plugins\\StarPhoneSquadLink.ini") +
 			         std::string("  \xC2\xB7  v") + kVersion;
 			s.prompts = { { kArrowsUD, T("Wählen", "Select") }, { kArrowsLR, T("Ändern", "Change") }, { back, T("Zurück", "Back") } };
-			if (s.sel == s.actionRow) s.prompts[1] = { "Enter", T("Ausführen", "Run") };
+			if (s.sel == s.actionRow || s.sel == int(s.rows.size()) - 1) s.prompts[1] = { "Enter", T("Ausführen", "Run") };
 			draw = [s, w, h]() { return DrawSettings(s, w, h); };
 		} else {
 			SquadScene s;

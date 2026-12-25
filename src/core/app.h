@@ -81,7 +81,8 @@ namespace Squad
 		virtual void        Log(const std::string& a_text) = 0;
 		virtual void        CanvasSize(int& a_w, int& a_h) = 0;
 		virtual std::string DataDir() = 0;  // UTF-8: the folder with StarPhoneSquadLink.ini and avatars\ (Data\SFSE\Plugins)
-		virtual double      Seconds() { return 0; }  // a steady clock (the heart monitor moves with real time)
+		virtual double      Seconds() { return 0; }
+		virtual std::string Probe() { return {}; }  // test: record the surroundings to a file; "<count> <file name>", empty if not  // a steady clock (the heart monitor moves with real time)
 
 		// typing on the PC keyboard: on = the keyboard goes to the app (TakeTyped) and the game's controls are off
 		virtual bool               Capture(bool) { return false; }
@@ -236,7 +237,7 @@ namespace Squad
 		std::vector<SavedSquad>         m_squads;
 		std::set<uint32_t>              m_recruited;  // seen as crew or companion (factions, outposts, ship crew not following)
 		std::set<uint32_t>              m_temporary;  // seen following as a quest follower (kept out of the available list)
-		std::string                     m_tempLog, m_activeLog, m_dupLog, m_unlistedLog;
+		std::string                     m_tempLog, m_activeLog, m_dupLog, m_unlistedLog, m_probeResult;
 
 		std::vector<CrewInfo> m_crew, m_roster;
 		std::vector<Member>   m_members;  // active first

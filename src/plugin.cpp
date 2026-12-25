@@ -25,6 +25,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <mutex>
 #include <set>
@@ -338,6 +340,96 @@ namespace
 		}
 	}
 
+
+	// ---- test: record the surroundings for the tactical map (reads only, changes nothing) ----
+	// Every reference near the player (same interior cell, or the same worldspace outside) with its base form, type,
+	// names, position, rotation, scale and the base form's bounds, as CSV under StarPhoneSquadLink\probe\.
+	std::string Csv(std::string a_s)
+	{
+		for (auto& ch : a_s)
+			if (ch == '\n' || ch == '\r') ch = ' ';
+		if (a_s.find_first_of(",\"") == std::string::npos) return a_s;
+		std::string out = "\"";
+		for (const char ch : a_s) out += ch == '"' ? std::string("\"\"") : std::string(1, ch);
+		return out + "\"";
+	}
+
+	std::string GameProbe(const std::string& a_dataDir)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* map = *reinterpret_cast<std::uint8_t**>(kAllForms.address());
+		if (!player || !map || !player->parentCell) return {};
+		const auto  t0 = std::chrono::steady_clock::now();
+		const auto* pcell = player->parentCell;
+		const bool  interior = pcell->IsInterior();
+		const auto  pp = player->GetPosition();
+		constexpr float kRange = 100.0f, kHeight = 50.0f;
+
+		std::string rows;
+		int         count = 0, skippedOther = 0;
+		auto*       lock = reinterpret_cast<RE::BSReadWriteLock*>(map + 0x30);
+		lock->LockRead();
+		const auto* entries = *reinterpret_cast<const std::uint8_t* const*>(map + 0x10);
+		const auto  capacity = *reinterpret_cast<const std::uint64_t*>(map + 0x18);
+		for (std::uint64_t i = 0; entries && i < capacity && i < (1ull << 26); ++i) {
+			const auto* e = entries + i * 0x18;
+			if (*reinterpret_cast<const std::int32_t*>(e + 0x10) == -1) continue;
+			auto* form = *reinterpret_cast<RE::TESForm* const*>(e + 8);
+			if (!form || *reinterpret_cast<const std::uint32_t*>(e) != form->GetFormID()) continue;
+			const auto type = form->GetFormType();
+			if (type != RE::FormType::kREFR && type != RE::FormType::kACHR) continue;
+			auto* ref = static_cast<RE::TESObjectREFR*>(form);
+			if (ref == player || ref->IsDeleted() || !ref->parentCell) continue;
+			const auto* cell = ref->parentCell;
+			if (interior ? cell != pcell : (cell->IsInterior() || cell->cellWorldspace != pcell->cellWorldspace)) continue;
+			const auto p = ref->GetPosition();
+			const float dx = p.x - pp.x, dy = p.y - pp.y, dz = p.z - pp.z;
+			if (dx * dx + dy * dy > kRange * kRange || std::fabs(dz) > kHeight) {
+				++skippedOther;
+				continue;
+			}
+			const auto  base = ref->GetBaseObject();
+			const auto* b = base.get();
+			const auto  a = ref->GetAngle();
+			const char* bed = b ? b->GetFormEditorID() : nullptr;
+			const char* nm = ref->GetDisplayFullName();
+			char        buf[512];
+			std::snprintf(buf, sizeof(buf), "%08X,%08X,%s,", ref->GetFormID(), b ? b->GetFormID() : 0, b ? RE::FormTypeToString(b->GetFormType()) : "");
+			rows += buf;
+			rows += Csv(bed ? bed : "") + "," + Csv(nm ? nm : "") + ",";
+			std::snprintf(buf, sizeof(buf), "%.2f,%.2f,%.2f,%.4f,%.4f,%.4f,%.3f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%08X,%d\n", dx, dy, dz, a.x, a.y, a.z, ref->GetScale(),
+				b ? b->boundMin.x : 0.f, b ? b->boundMin.y : 0.f, b ? b->boundMin.z : 0.f, b ? b->boundMax.x : 0.f, b ? b->boundMax.y : 0.f,
+				b ? b->boundMax.z : 0.f, cell->GetFormID(), ref->IsDisabled() ? 1 : 0);
+			rows += buf;
+			++count;
+		}
+		lock->UnlockRead();
+
+		const char* cellEd = pcell->GetFormEditorID();
+		const char* wsEd = pcell->cellWorldspace ? pcell->cellWorldspace->GetFormEditorID() : nullptr;
+		char        head[1024];
+		std::snprintf(head, sizeof(head),
+			"# StarPhoneSquadLink probe v1\n# player %.2f %.2f %.2f angle %.4f %.4f %.4f\n# cell %08X '%s' %s, worldspace '%s', location '%s'\n# range %.0f m, height %.0f m\n",
+			pp.x, pp.y, pp.z, player->GetAngleX(), player->GetAngleY(), player->GetAngleZ(), pcell->GetFormID(), cellEd ? cellEd : "",
+			interior ? "interior" : "exterior", wsEd ? wsEd : "", LocationName(player).c_str(), kRange, kHeight);
+		std::string text = head;
+		text += "ref,base,type,edid,name,dx,dy,dz,ax,ay,az,scale,minx,miny,minz,maxx,maxy,maxz,cell,disabled\n" + rows;
+
+		const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+		std::tm    tm{};
+		localtime_s(&tm, &now);
+		char name[64];
+		std::strftime(name, sizeof(name), "umgebung-%Y%m%d-%H%M%S.csv", &tm);
+		const auto dir = Squad::PathFromUtf8(a_dataDir) / "StarPhoneSquadLink" / "probe";
+		std::error_code ec;
+		std::filesystem::create_directories(dir, ec);
+		const bool ok = Squad::WriteFile(dir / name, text);
+		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+		REX::INFO("probe: {} references near the player ({} elsewhere in range of the cell skipped), {} ms, {} {}", count, skippedOther, ms,
+			ok ? "written to" : "could not write", Squad::Utf8(dir / name));
+		return ok ? std::to_string(count) + " " + name : std::string();
+	}
+
 	// one worker thread for drawing
 	class Worker
 	{
@@ -530,6 +622,7 @@ namespace
 		void Log(const std::string& a_text) override { REX::INFO("{}", a_text); }
 
 		std::string DataDir() override { return kDataDir; }
+		std::string Probe() override { return GameProbe(kDataDir); }
 
 		// The canvas page fills the phone's screen under the status bar. Its size follows PhoneTest.ini the way the
 		// phone works it out (Ui::Render / StatusBar of StarPhone Pro Max): the 756 x 1332 texture, screen_rotate,

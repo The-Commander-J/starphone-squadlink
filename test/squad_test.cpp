@@ -82,6 +82,8 @@ namespace
 		}
 		std::vector<CrewInfo> roster;  // hired / recruited anywhere
 		void Roster(std::vector<CrewInfo>& out) override { out = roster; }
+		int         probes = 0;
+		std::string Probe() override { ++probes; return "412 umgebung-20261227-101500.csv"; }
 		void Console(const std::string& l) override { console.push_back(l); }
 		std::map<std::string, uint32_t> forms = { { "TGAH_TerminalSystemQuest", 0x0A000884 }, { "TGAH_Companions", 0x0A000883 } };
 		bool FormId(const std::string& e, uint32_t& id) override
@@ -554,6 +556,10 @@ namespace
 		Key(app, kEnter);
 		CHECK(!host.console.empty() && host.console.front().find("TryStopFollowingFix") != std::string::npos);
 		Save(host, "squad_4_settings_de.png");
+		Key(app, kDown);  // record surroundings (test for the map)
+		Key(app, kEnter);
+		CHECK(host.probes == 1);
+		Save(host, "squad_4c_probe_de.png");
 		CHECK(Key(app, kBack) == 0);  // back to the phone's settings
 
 		// the settings button right of the squad's commands opens the settings in the app
